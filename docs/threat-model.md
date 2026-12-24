@@ -31,3 +31,12 @@ profile for the scanner process itself.
 ## Non-goals
 This is a risk-assessment tool, not a proof-of-safety engine. Windows PE
 files are parsed, never executed on this host.
+
+## M4 detonation policy (v0.1)
+- strace telemetry is calibrated ONLY on allowlisted system binaries.
+- bubblewrap shares the host kernel: containment for accidents, not a
+  boundary against weaponized samples.
+- Untrusted execution requires a disposable, offline VM with snapshots
+  (QEMU/KVM): no network, no shared folders, revert after every run.
+- Absence of observed behavior is never evidence of benignity
+  (anti-ptrace, sleep-through, VM artifact checks).

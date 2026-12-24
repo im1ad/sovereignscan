@@ -171,3 +171,15 @@ def insert_analyst_verdict(conn, *, sha256, verdict, analyst, note,
            VALUES (?,?,?,?,?,?,?)""",
         (sha256, verdict, analyst, note, created_at, scanner_version, rules_version))
     return cur.lastrowid
+
+
+def insert_behavior_events(conn, scan_id: int, events: list[dict]) -> None:
+    conn.executemany(
+        """INSERT INTO behavior_events (scan_id, event_time, event_type, details_json)
+           VALUES (?,?,?,?)""",
+        [(scan_id, e.get("time"), e["syscall"], json.dumps(e)) for e in events])
+
+
+def set_behavioral_status(conn, scan_id: int, status: str) -> None:
+    conn.execute("UPDATE scans SET behavioral_status = ? WHERE id = ?",
+                 (status, scan_id))

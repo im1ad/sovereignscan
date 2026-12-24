@@ -1,4 +1,4 @@
-"""SovereignScan CLI — M3: evidence-based decisions. Never execute."""
+"""SovereignScan CLI — M4 part 1: trusted telemetry calibration."""
 from __future__ import annotations
 
 import argparse
@@ -11,6 +11,7 @@ import sys
 from pathlib import Path
 
 from . import __version__
+from .behavioral import analyzer, telemetry
 from .collector.hashing import FileTooLargeError, sha256_file
 from .collector.metadata import collect_metadata, utc_now
 from .config import ScannerConfig
@@ -22,7 +23,7 @@ from .static_analysis import archive, elf, pe, strings
 from .static_analysis.filename import analyze_filename, check_type_mismatch
 from .static_analysis.magic import identify
 
-RULES_VERSION = "0.2.0"
+RULES_VERSION = "0.3.0"  # FILE/PE/ELF/ARC/STR/BEH rule sets
 log = logging.getLogger("scanner")
 
 
@@ -109,6 +110,11 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("path", type=Path)
     s.add_argument("--json", action="store_true")
 
+    o = sub.add_parser("observe",
+        help="Run a TRUSTED allowlisted binary under strace (calibration only)")
+    o.add_argument("path", type=Path)
+    o.add_argument("args", nargs="*", default=[])
+
     h = sub.add_parser("history", help="Recent scans")
     h.add_argument("--limit", type=int, default=20)
 
@@ -150,6 +156,35 @@ def main(argv=None) -> int:
             print(json.dumps(report, indent=2, ensure_ascii=False))
         else:
             terminal.print_scan(report, rp)
+        return 0
+
+    if args.cmd == "observe":
+        try:
+            report, _ = scan_file(args.path, cfg)      # static first: always safe
+            events = telemetry.run_traced(str(args.path), args.args)
+        except FileTooLargeError as e:
+            print(f"REFUSED (fail-closed): {e}", file=sys.stderr)
+            return 1
+        except (PermissionError, RuntimeError) as e:
+            print(f"REFUSED: {e}", file=sys.stderr)
+            return 1
+        except OSError as e:
+            print(f"ERROR: {e}", file=sys.stderr)
+            return 1
+        bfindings = analyzer.analyze_events(events)
+        conn = db.connect(cfg.db_path)
+        try:
+            db.insert_behavior_events(conn, report["scan_id"], events)
+            db.set_behavioral_status(conn, report["scan_id"], "observed_trusted")
+            conn.commit()
+        finally:
+            conn.close()
+        print(f"Observed {len(events)} syscall events; "
+              f"{len(bfindings)} behavioral finding(s).")
+        for f in bfindings:
+            print(f"  [{f['severity'].upper():<6}] {f['rule_id']} - {f['description']}")
+        print("Behavioral evidence recorded; static verdict unchanged "
+              "(M4 part 2 integration).")
         return 0
 
     conn = db.connect(cfg.db_path)

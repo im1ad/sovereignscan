@@ -1,0 +1,36 @@
+"""Interpret behavioral events. Attempts matter more than appearance —
+but these are indicators for correlation, never standalone proof."""
+from __future__ import annotations
+
+from ..evidence import make_finding
+
+SENSITIVE_FRAGMENTS = ("/etc/shadow", "/etc/gshadow", "/etc/sudoers",
+                       "/.ssh/", "/.aws/credentials")
+SHELLS = {"/bin/sh", "/bin/bash", "/bin/dash",
+          "/usr/bin/sh", "/usr/bin/bash", "/usr/bin/dash"}
+NET_SYSCALLS = {"connect", "sendto", "sendmsg"}
+
+
+def analyze_events(events: list[dict]) -> list[dict]:
+    findings = []
+    sensitive = sorted({p for e in events for p in e.get("paths", [])
+                        if any(s in p for s in SENSITIVE_FRAGMENTS)})
+    if sensitive:
+        findings.append(make_finding(
+            "behavior", "BEH-001", "high",
+            "Attempted access to credential/privilege-sensitive paths",
+            paths=sensitive[:20]))
+    net = [e for e in events if e["syscall"] in NET_SYSCALLS and e.get("ips")]
+    if net:
+        findings.append(make_finding(
+            "behavior", "BEH-002", "medium",
+            "Outbound network connection attempts",
+            count=len(net),
+            ips=sorted({ip for e in net for ip in e["ips"]})[:20]))
+    shells = sorted({p for e in events if e["syscall"] == "execve"
+                     for p in e.get("paths", []) if p in SHELLS})
+    if shells:
+        findings.append(make_finding(
+            "behavior", "BEH-003", "high",
+            "Spawned a shell process", shells=shells))
+    return findings

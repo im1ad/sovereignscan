@@ -9,7 +9,9 @@ def test_scan_pipeline_never_says_clean(cfg, tmp_path):
     p.write_bytes(b"MZ" + b"\x00" * 128)
     report, rp = scan_file(p, cfg)
 
-    assert report["verdict"] == "unknown"      # fail-closed, structurally
+    # M3 contract: FILE-001 (medium, 25) -> REVIEW. "clean" is not in the vocabulary.
+    assert report["verdict"] == "review"
+    assert report["verdict"] in {"low", "review", "high", "unknown"}
     assert report["sha256"] == hashlib.sha256(p.read_bytes()).hexdigest()
     assert rp.is_file()
     assert oct(rp.stat().st_mode & 0o777) == "0o600"
@@ -41,7 +43,7 @@ def test_pipeline_records_findings(cfg, tmp_path):
     report, _ = scan_file(p, cfg)
     rule_ids = {f["rule_id"] for f in report["findings"]}
     assert "FILE-001" in rule_ids
-    assert report["verdict"] == "unknown"   # findings != verdict until M3
+    assert report["verdict"] == "review"   # M3: findings feed the decision engine
 
     q = tmp_path / "statement.pdf"
     q.write_bytes(b"MZ" + b"\x00" * 128)
@@ -61,7 +63,7 @@ def test_pipeline_archive_findings(cfg, tmp_path):
         z.writestr("../escape.sh", "x")
     report, _ = scan_file(p, cfg)
     assert "ARC-001" in {f["rule_id"] for f in report["findings"]}
-    assert report["verdict"] == "unknown"
+    assert report["verdict"] == "review"   # ARC-001 high = 60
 
 
 def test_pipeline_decides_review(cfg, tmp_path):
@@ -92,3 +94,16 @@ def test_pipeline_clean_text_is_low(cfg, tmp_path):
     p.write_bytes(b"meeting notes, plain text\n")
     report, _ = scan_file(p, cfg)
     assert report["verdict"] == "low"
+
+
+def test_pipeline_parser_failure_is_unknown(cfg, tmp_path, monkeypatch):
+    """PERMANENT invariant: incomplete analysis must never become trust.
+    No milestone may ever break this."""
+    p = tmp_path / "notes.txt"
+    p.write_bytes(b"plain text")
+    monkeypatch.setattr(
+        "scanner.static_analysis.strings.analyze_strings",
+        lambda path: ("error", []))
+    report, _ = scan_file(p, cfg)
+    assert report["analysis"]["static"] == "partial"
+    assert report["verdict"] == "unknown"
