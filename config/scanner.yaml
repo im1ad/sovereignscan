@@ -1,0 +1,10 @@
+paths:
+  data_dir: data
+  reports_dir: data/reports
+  quarantine_dir: quarantine
+  database: data/scanner.db
+limits:
+  max_file_size_mb: 256
+  hash_chunk_kb: 1024
+logging:
+  level: INFO

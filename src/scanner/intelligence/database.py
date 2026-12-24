@@ -1,0 +1,173 @@
+"""Local intelligence store.
+
+- every query is parameterized: filenames are attacker-controlled strings
+- WAL mode, foreign keys ON, schema versioned via PRAGMA user_version
+- analyst verdicts are historical records, never permanent trust overrides
+"""
+from __future__ import annotations
+
+import json
+import sqlite3
+from pathlib import Path
+
+SCHEMA_VERSION = 1
+
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS files (
+    sha256     TEXT PRIMARY KEY,
+    size_bytes INTEGER NOT NULL,
+    first_seen TEXT NOT NULL,
+    last_seen  TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS scans (
+    id                INTEGER PRIMARY KEY AUTOINCREMENT,
+    sha256            TEXT NOT NULL REFERENCES files(sha256),
+    filename          TEXT NOT NULL,
+    source_path       TEXT,
+    source_url        TEXT,
+    file_type         TEXT,
+    mime_type         TEXT,
+    magic_engine      TEXT,
+    scanner_version   TEXT NOT NULL,
+    rules_version     TEXT NOT NULL,
+    scanned_at        TEXT NOT NULL,
+    static_status     TEXT NOT NULL,
+    behavioral_status TEXT NOT NULL,
+    risk_level        TEXT NOT NULL,
+    risk_score        INTEGER,
+    verdict           TEXT NOT NULL,
+    report_path       TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_scans_sha ON scans(sha256);
+CREATE TABLE IF NOT EXISTS findings (
+    id            INTEGER PRIMARY KEY AUTOINCREMENT,
+    scan_id       INTEGER NOT NULL REFERENCES scans(id) ON DELETE CASCADE,
+    detector      TEXT NOT NULL,
+    rule_id       TEXT,
+    severity      TEXT NOT NULL,
+    description   TEXT NOT NULL,
+    evidence_json TEXT
+);
+CREATE TABLE IF NOT EXISTS behavior_events (
+    id           INTEGER PRIMARY KEY AUTOINCREMENT,
+    scan_id      INTEGER NOT NULL REFERENCES scans(id) ON DELETE CASCADE,
+    event_time   TEXT,
+    event_type   TEXT NOT NULL,
+    details_json TEXT
+);
+CREATE TABLE IF NOT EXISTS analyst_verdicts (
+    id              INTEGER PRIMARY KEY AUTOINCREMENT,
+    sha256          TEXT NOT NULL REFERENCES files(sha256),
+    verdict         TEXT NOT NULL,
+    analyst         TEXT NOT NULL,
+    note            TEXT,
+    created_at      TEXT NOT NULL,
+    scanner_version TEXT NOT NULL,
+    rules_version   TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS rules (
+    rule_id     TEXT PRIMARY KEY,
+    version     TEXT NOT NULL,
+    severity    TEXT NOT NULL,
+    description TEXT NOT NULL,
+    enabled     INTEGER NOT NULL DEFAULT 1,
+    updated_at  TEXT NOT NULL
+);
+"""
+
+
+def connect(db_path: Path) -> sqlite3.Connection:
+    conn = sqlite3.connect(db_path)
+    conn.row_factory = sqlite3.Row
+    conn.execute("PRAGMA foreign_keys = ON")
+    conn.execute("PRAGMA busy_timeout = 5000")
+    return conn
+
+
+def init_db(conn: sqlite3.Connection) -> None:
+    conn.execute("PRAGMA journal_mode = WAL")
+    conn.executescript(SCHEMA)
+    conn.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")  # int constant, not input
+    conn.commit()
+
+
+def upsert_file(conn, sha256: str, size_bytes: int, now: str) -> None:
+    conn.execute(
+        """INSERT INTO files (sha256, size_bytes, first_seen, last_seen)
+           VALUES (?, ?, ?, ?)
+           ON CONFLICT(sha256) DO UPDATE SET last_seen = excluded.last_seen""",
+        (sha256, size_bytes, now, now),
+    )
+
+
+def insert_scan(conn, *, sha256, filename, source_path, file_type, mime_type,
+                magic_engine, scanner_version, rules_version, scanned_at,
+                static_status, behavioral_status, risk_level, risk_score,
+                verdict) -> int:
+    cur = conn.execute(
+        """INSERT INTO scans (sha256, filename, source_path, file_type, mime_type,
+               magic_engine, scanner_version, rules_version, scanned_at,
+               static_status, behavioral_status, risk_level, risk_score, verdict)
+           VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+        (sha256, filename, source_path, file_type, mime_type, magic_engine,
+         scanner_version, rules_version, scanned_at, static_status,
+         behavioral_status, risk_level, risk_score, verdict),
+    )
+    return cur.lastrowid
+
+
+def set_report_path(conn, scan_id: int, report_path) -> None:
+    conn.execute("UPDATE scans SET report_path = ? WHERE id = ?",
+                 (str(report_path), scan_id))
+
+
+def insert_findings(conn, scan_id: int, findings: list[dict]) -> None:
+    conn.executemany(
+        """INSERT INTO findings (scan_id, detector, rule_id, severity,
+               description, evidence_json) VALUES (?,?,?,?,?,?)""",
+        [(scan_id, f["detector"], f.get("rule_id"), f["severity"],
+          f["description"], json.dumps(f.get("evidence", {}))) for f in findings],
+    )
+
+
+def recent_scans(conn, limit: int = 20):
+    return conn.execute("SELECT * FROM scans ORDER BY id DESC LIMIT ?",
+                        (limit,)).fetchall()
+
+
+def latest_scan_for_hash(conn, sha256: str):
+    return conn.execute(
+        "SELECT * FROM scans WHERE sha256 = ? ORDER BY id DESC LIMIT 1",
+        (sha256,)).fetchone()
+
+
+def stats(conn) -> dict:
+    return {
+        "total_scans": conn.execute("SELECT COUNT(*) FROM scans").fetchone()[0],
+        "unique_files": conn.execute("SELECT COUNT(*) FROM files").fetchone()[0],
+        "scans_by_verdict": {
+            r["verdict"]: r["n"] for r in conn.execute(
+                "SELECT verdict, COUNT(*) AS n FROM scans GROUP BY verdict")
+        },
+    }
+
+
+def scan_count_for_hash(conn, sha256: str) -> int:
+    return conn.execute(
+        "SELECT COUNT(*) FROM scans WHERE sha256 = ?", (sha256,)).fetchone()[0]
+
+
+def latest_analyst_verdict(conn, sha256: str):
+    return conn.execute(
+        "SELECT * FROM analyst_verdicts WHERE sha256 = ? ORDER BY id DESC LIMIT 1",
+        (sha256,)).fetchone()
+
+
+def insert_analyst_verdict(conn, *, sha256, verdict, analyst, note,
+                           created_at, scanner_version, rules_version) -> int:
+    cur = conn.execute(
+        """INSERT INTO analyst_verdicts (sha256, verdict, analyst, note,
+               created_at, scanner_version, rules_version)
+           VALUES (?,?,?,?,?,?,?)""",
+        (sha256, verdict, analyst, note, created_at, scanner_version, rules_version))
+    return cur.lastrowid

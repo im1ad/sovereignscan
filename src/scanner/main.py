@@ -1,0 +1,195 @@
+"""SovereignScan CLI — M3: evidence-based decisions. Never execute."""
+from __future__ import annotations
+
+import argparse
+import getpass
+import json
+import logging
+import os
+import re
+import sys
+from pathlib import Path
+
+from . import __version__
+from .collector.hashing import FileTooLargeError, sha256_file
+from .collector.metadata import collect_metadata, utc_now
+from .config import ScannerConfig
+from .detection.verdict import POLICY_VERSION, assess
+from .intelligence import database as db
+from .reporting import terminal
+from .reporting.json_report import build_report, write_report
+from .static_analysis import archive, elf, pe, strings
+from .static_analysis.filename import analyze_filename, check_type_mismatch
+from .static_analysis.magic import identify
+
+RULES_VERSION = "0.2.0"
+log = logging.getLogger("scanner")
+
+
+def scan_file(path: Path, cfg: ScannerConfig) -> tuple[dict, Path]:
+    path = path.expanduser()
+    if not path.is_file():
+        raise FileNotFoundError(f"Not a regular file: {path}")
+
+    meta = collect_metadata(path)
+    target = path.resolve()
+    sha = sha256_file(target, cfg.hash_chunk_size, cfg.max_file_size)
+    magic = identify(target)
+    now = utc_now()
+
+    findings = analyze_filename(meta.filename)
+    findings += check_type_mismatch(meta.filename, magic)
+    details = {"filename": "completed", "magic": magic.engine}
+
+    mime = magic.mime_type
+    if mime in pe.PE_MIMES:
+        st, f = pe.analyze_pe(target)
+        details["pe"], findings = st, findings + f
+    if mime in elf.ELF_MIMES:
+        st, f = elf.analyze_elf(target)
+        details["elf"], findings = st, findings + f
+    if mime in archive.ARCHIVE_MIMES:
+        st, f = archive.analyze_archive(target)
+        details["archive"], findings = st, findings + f
+    st, f = strings.analyze_strings(target)
+    details["strings"], findings = st, findings + f
+
+    incomplete = any(v in ("error", "unavailable") for v in details.values())
+    static_status = "partial" if incomplete else "completed"
+
+    conn = db.connect(cfg.db_path)
+    try:
+        db.init_db(conn)
+        prior = db.scan_count_for_hash(conn, sha)
+        analyst = db.latest_analyst_verdict(conn, sha)
+        assessment = assess(findings, static_status, analyst)
+
+        db.upsert_file(conn, sha, meta.size_bytes, now)
+        scan_id = db.insert_scan(
+            conn, sha256=sha, filename=meta.filename, source_path=meta.source_path,
+            file_type=magic.description, mime_type=magic.mime_type,
+            magic_engine=magic.engine, scanner_version=__version__,
+            rules_version=RULES_VERSION, scanned_at=now,
+            static_status=static_status, behavioral_status="not_implemented",
+            risk_level=assessment["level"], risk_score=assessment["score"],
+            verdict=assessment["verdict"],
+        )
+        db.insert_findings(conn, scan_id, findings)
+        report = build_report(
+            sha256=sha, metadata=meta, magic=magic, scan_id=scan_id,
+            scanner_version=__version__, rules_version=RULES_VERSION,
+            static_status=static_status, behavioral_status="not_implemented",
+            findings=findings, verdict=assessment["verdict"],
+            verdict_reason=assessment["reason"],
+            risk_level=assessment["level"], risk_score=assessment["score"],
+            static_details=details, risk_breakdown=assessment["breakdown"],
+            intelligence={"prior_scans": prior,
+                          "latest_analyst_verdict": dict(analyst) if analyst else None},
+            policy_version=POLICY_VERSION,
+        )
+        report_path = write_report(report, cfg.reports_dir)
+        db.set_report_path(conn, scan_id, report_path)
+        conn.commit()
+    finally:
+        conn.close()
+
+    log.info("scan id=%s sha256=%s file=%r findings=%d verdict=%s",
+             scan_id, sha, meta.filename, len(findings), assessment["verdict"])
+    return report, report_path
+
+
+def build_parser() -> argparse.ArgumentParser:
+    p = argparse.ArgumentParser(prog="dsc",
+        description="SovereignScan — local, evidence-based file inspection")
+    p.add_argument("--config", type=Path, default=None)
+    p.add_argument("--version", action="version", version=f"%(prog)s {__version__}")
+    sub = p.add_subparsers(dest="cmd", required=True)
+
+    s = sub.add_parser("scan", help="Analyze and record a file (never executes it)")
+    s.add_argument("path", type=Path)
+    s.add_argument("--json", action="store_true")
+
+    h = sub.add_parser("history", help="Recent scans")
+    h.add_argument("--limit", type=int, default=20)
+
+    r = sub.add_parser("report", help="Latest report for a SHA-256")
+    r.add_argument("sha256")
+
+    v = sub.add_parser("verdict", help="Record a versioned analyst verdict")
+    v.add_argument("sha256")
+    v.add_argument("decision", choices=["malicious", "benign", "suspicious"])
+    v.add_argument("--note", default="")
+    v.add_argument("--analyst", default=getpass.getuser())
+
+    sub.add_parser("stats", help="Local intelligence statistics")
+    return p
+
+
+def main(argv=None) -> int:
+    args = build_parser().parse_args(argv)
+    cfg = ScannerConfig.load(args.config)
+
+    logging.basicConfig(level=cfg.log_level,
+                        format="%(asctime)s %(levelname)s %(message)s")
+    logfile = cfg.data_dir / "scanner.log"
+    fh = logging.FileHandler(logfile, encoding="utf-8")
+    fh.setFormatter(logging.Formatter("%(asctime)s %(levelname)s %(message)s"))
+    log.addHandler(fh)
+    os.chmod(logfile, 0o600)
+
+    if args.cmd == "scan":
+        try:
+            report, rp = scan_file(args.path, cfg)
+        except FileTooLargeError as e:
+            print(f"REFUSED (fail-closed): {e}", file=sys.stderr)
+            return 1
+        except OSError as e:
+            print(f"ERROR: {e}", file=sys.stderr)
+            return 1
+        if args.json:
+            print(json.dumps(report, indent=2, ensure_ascii=False))
+        else:
+            terminal.print_scan(report, rp)
+        return 0
+
+    conn = db.connect(cfg.db_path)
+    db.init_db(conn)
+    try:
+        if args.cmd == "history":
+            terminal.print_history(db.recent_scans(conn, args.limit))
+        elif args.cmd == "report":
+            sha = args.sha256.lower()
+            if not re.fullmatch(r"[0-9a-f]{64}", sha):
+                print("ERROR: expected a 64-character hex SHA-256", file=sys.stderr)
+                return 2
+            row = db.latest_scan_for_hash(conn, sha)
+            if row is None:
+                print("No scan recorded for that hash.")
+                return 1
+            rp = Path(row["report_path"] or "")
+            if rp.is_file():
+                print(rp.read_text(encoding="utf-8"))
+            else:
+                print(json.dumps(dict(row), indent=2, ensure_ascii=False))
+        elif args.cmd == "verdict":
+            sha = args.sha256.lower()
+            if not re.fullmatch(r"[0-9a-f]{64}", sha):
+                print("ERROR: expected a 64-character hex SHA-256", file=sys.stderr)
+                return 2
+            if not conn.execute("SELECT 1 FROM files WHERE sha256 = ?", (sha,)).fetchone():
+                print("No record for that hash — scan the file first.")
+                return 1
+            db.insert_analyst_verdict(
+                conn, sha256=sha, verdict=args.decision, analyst=args.analyst,
+                note=args.note, created_at=utc_now(),
+                scanner_version=__version__, rules_version=RULES_VERSION)
+            conn.commit()
+            print(f"Recorded analyst verdict '{args.decision}' for {sha[:16]}...")
+            if args.decision == "benign":
+                print("benign is not a permanent allow — future scans reassess "
+                      "under current rules.")
+        elif args.cmd == "stats":
+            print(json.dumps(db.stats(conn), indent=2))
+    finally:
+        conn.close()
+    return 0

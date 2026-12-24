@@ -1,0 +1,20 @@
+# Detection Methodology — rules v0.1.0
+
+| Rule     | Detector | Severity | Rationale |
+|----------|----------|----------|-----------|
+| FILE-001 | filename | medium   | Document lure + executable final extension. Indicator of social engineering, not proof. Only known lure extensions fire (FP discipline). |
+| FILE-002 | filename | high     | Bidi controls (U+202A–E, U+2066–9, LRM/RLM) have virtually no legitimate use in filenames; pure display deception. |
+| FILE-003 | filename | high     | Executable content (PE/ELF) under a non-executable extension. Strong disguise signal. |
+| FILE-004 | filename | medium   | Known extension contradicted by identified content. Never fires on unidentified content. |
+
+Verdicts are NOT produced here. Findings feed the M3 decision engine.
+Extensionless files are not judged by name (normal on Linux).
+
+## Scoring & policy (policy v0.1.0)
+Weights: info 0, low 5, medium 25, high 60.
+Per detector: max weight + 5 per extra finding, capped at 75 (diminishing returns).
+Corroboration: +10 when >= 2 independent detectors report non-info findings. Cap 100.
+Policy: static incomplete -> UNKNOWN (structural). score >= 75 HIGH; >= 20 REVIEW;
+else LOW ("no significant findings — not proof of safety").
+Analyst 'malicious' -> HIGH policy override, versioned. 'benign' -> context only,
+never an automatic allow; every rescan reassesses under current rules.
