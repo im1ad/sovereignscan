@@ -12,6 +12,7 @@ from pathlib import Path
 
 from . import __version__
 from .behavioral import analyzer, telemetry
+from .behavioral import detonate as det
 from .collector.hashing import FileTooLargeError, sha256_file
 from .collector.metadata import collect_metadata, utc_now
 from .config import ScannerConfig
@@ -115,6 +116,10 @@ def build_parser() -> argparse.ArgumentParser:
     o.add_argument("path", type=Path)
     o.add_argument("args", nargs="*", default=[])
 
+    d = sub.add_parser("detonate",
+        help="Run an ELF sample inside the disposable offline VM")
+    d.add_argument("path", type=Path)
+
     h = sub.add_parser("history", help="Recent scans")
     h.add_argument("--limit", type=int, default=20)
 
@@ -185,6 +190,44 @@ def main(argv=None) -> int:
             print(f"  [{f['severity'].upper():<6}] {f['rule_id']} - {f['description']}")
         print("Behavioral evidence recorded; static verdict unchanged "
               "(M4 part 2 integration).")
+        return 0
+
+    if args.cmd == "detonate":
+        try:
+            report, _ = scan_file(args.path, cfg)
+        except FileTooLargeError as e:
+            print(f"REFUSED (fail-closed): {e}", file=sys.stderr)
+            return 1
+        except OSError as e:
+            print(f"ERROR: {e}", file=sys.stderr)
+            return 1
+        if report["mime_type"] not in elf.ELF_MIMES:
+            print("REFUSED: the Linux guest detonates ELF only. "
+                  "Windows PE needs a Windows guest (later milestone).")
+            return 1
+        golden = cfg.data_dir / "vm" / "golden.qcow2"
+        if not golden.exists():
+            print("No golden image. Run: python3 -m scanner.behavioral.vm_setup")
+            return 1
+        workdir = cfg.data_dir / "vm" / "runs" / report["sha256"][:16]
+        print("detonating inside disposable VM (offline)...", flush=True)
+        events, status = det.detonate(args.path, golden, workdir)
+        bfindings = analyzer.analyze_events(events)
+        conn = db.connect(cfg.db_path)
+        try:
+            db.insert_behavior_events(conn, report["scan_id"], events)
+            db.insert_findings(conn, report["scan_id"], bfindings)
+            db.set_behavioral_status(conn, report["scan_id"], status)
+            conn.commit()
+        finally:
+            conn.close()
+        print("Detonation %s: %d events, %d behavioral finding(s)."
+              % (status, len(events), len(bfindings)))
+        for f in bfindings:
+            print("  [%-6s] %s - %s"
+                  % (f["severity"].upper(), f["rule_id"], f["description"]))
+        if not events:
+            print("No telemetry; see", workdir / "qemu.err")
         return 0
 
     conn = db.connect(cfg.db_path)

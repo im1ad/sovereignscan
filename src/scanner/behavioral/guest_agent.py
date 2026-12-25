@@ -10,6 +10,7 @@ import os
 import re
 import shutil
 import subprocess
+import time
 
 TEL = "/dev/virtio-ports/telemetry"
 SEED = "/mnt/seed"
@@ -54,6 +55,7 @@ def main():
             out.write(json.dumps(e) + "\n")
         out.write(json.dumps({"type": "done", "returncode": rc}) + "\n")
         out.flush()
+    time.sleep(2)  # let QEMU drain the virtio-serial buffer
     subprocess.run(["poweroff", "-f"])
 
 
