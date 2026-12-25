@@ -46,3 +46,11 @@ def test_headless_and_no_reboot(tmp_path):
     a = argv(tmp_path)
     assert "-display" in a and a[a.index("-display") + 1] == "none"
     assert "-no-reboot" in a
+
+
+def test_virtio_serial_bus_present(tmp_path):
+    a = argv(tmp_path)
+    devices = [a[i + 1] for i, x in enumerate(a) if x == "-device"]
+    assert "virtio-serial-pci" in devices
+    port = next(i for i, d in enumerate(devices) if d.startswith("virtserialport"))
+    assert devices.index("virtio-serial-pci") < port

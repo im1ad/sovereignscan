@@ -177,7 +177,7 @@ def insert_behavior_events(conn, scan_id: int, events: list[dict]) -> None:
     conn.executemany(
         """INSERT INTO behavior_events (scan_id, event_time, event_type, details_json)
            VALUES (?,?,?,?)""",
-        [(scan_id, e.get("time"), e["syscall"], json.dumps(e)) for e in events])
+        [(scan_id, e.get("time"), (e.get("syscall") or "unknown"), json.dumps(e)) for e in events])
 
 
 def set_behavioral_status(conn, scan_id: int, status: str) -> None:

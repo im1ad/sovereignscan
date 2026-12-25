@@ -21,6 +21,7 @@ EXECUTABLE_EXTENSIONS = {
     ".exe", ".scr", ".pif", ".com", ".bat", ".cmd", ".ps1", ".vbs",
     ".vbe", ".js", ".jse", ".wsf", ".wsh", ".msi", ".msp", ".jar",
     ".lnk", ".dll", ".cpl", ".hta",
+    ".elf", ".so", ".o", ".ko",
 }
 
 LURE_EXTENSIONS = {

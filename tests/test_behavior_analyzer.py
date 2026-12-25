@@ -23,3 +23,9 @@ def test_shell_spawn():
 
 def test_benign_events():
     assert analyze_events([ev("openat", ["/etc/ld.so.cache"]), ev("close")]) == []
+
+
+def test_ignores_control_messages():
+    events = [{"type": "done", "returncode": 0},
+              {"syscall": "openat", "paths": ["/etc/ld.so.cache"], "ips": []}]
+    assert analyze_events(events) == []

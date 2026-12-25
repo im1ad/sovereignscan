@@ -66,3 +66,8 @@ def test_extensionless_not_judged():
 
 def test_unidentified_content_not_contradicted():
     assert check_type_mismatch("doc.pdf", DATA) == []
+
+
+def test_elf_extension_is_executable():
+    # .elf legitimately claims executable content; no disguise finding.
+    assert check_type_mismatch("program.elf", ELF) == []

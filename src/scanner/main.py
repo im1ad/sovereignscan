@@ -24,7 +24,7 @@ from .static_analysis import archive, elf, pe, strings
 from .static_analysis.filename import analyze_filename, check_type_mismatch
 from .static_analysis.magic import identify
 
-RULES_VERSION = "0.3.0"  # FILE/PE/ELF/ARC/STR/BEH rule sets
+RULES_VERSION = "0.3.1"  # FILE/PE/ELF/ARC/STR/BEH rule sets
 log = logging.getLogger("scanner")
 
 

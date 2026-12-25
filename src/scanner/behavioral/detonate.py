@@ -58,13 +58,24 @@ def detonate(sample, golden, workdir, timeout: int = 120):
     events, status = [], "completed"
     try:
         deadline = time.time() + timeout
-        while not sock.exists() and time.time() < deadline:
+        # Retry connect: the socket file can exist before QEMU is accepting,
+        # and QEMU may need a moment. Stop early if QEMU has exited.
+        s = None
+        while time.time() < deadline:
+            if sock.exists():
+                s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+                try:
+                    s.connect(str(sock))
+                    break
+                except (ConnectionRefusedError, FileNotFoundError):
+                    s.close()
+                    s = None
+            if proc.poll() is not None:
+                break
             time.sleep(0.2)
-        if not sock.exists():
+        if s is None:
             status = "no_socket"
         else:
-            s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-            s.connect(str(sock))
             s.setblocking(False)
             buf = b""
             while time.time() < deadline:
@@ -76,11 +87,14 @@ def detonate(sample, golden, workdir, timeout: int = 120):
                     buf += chunk
             s.close()
             for line in buf.decode(errors="replace").splitlines():
-                if line.strip():
-                    try:
-                        events.append(json.loads(line))
-                    except json.JSONDecodeError:
-                        pass
+                if not line.strip():
+                    continue
+                try:
+                    obj = json.loads(line)
+                except json.JSONDecodeError:
+                    continue
+                if "syscall" in obj:      # skip control messages (e.g. done)
+                    events.append(obj)
             if not events:
                 status = "no_events"
     finally:
