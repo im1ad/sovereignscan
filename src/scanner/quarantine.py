@@ -74,18 +74,32 @@ def store(path, sha256, cfg, reason="") -> dict:
     return {"sha256": sha256, "stored_path": str(dest), "quarantine_id": qid}
 
 
-def verify(sha256, cfg) -> bool:
+def verify_status(sha256, cfg) -> str:
     dest = cfg.quarantine_dir / f"{sha256}.bin"
-    return dest.exists() and sha256_file(dest, cfg.hash_chunk_size) == sha256
+    if not dest.exists():
+        return "missing"
+    if sha256_file(dest, cfg.hash_chunk_size) != sha256:
+        return "corrupt"
+    return "ok"
+
+
+def verify(sha256, cfg) -> bool:
+    return verify_status(sha256, cfg) == "ok"
 
 
 def list_held(cfg):
     conn = db.connect(cfg.db_path)
     db.init_db(conn)
     try:
-        return db.list_quarantine(conn, status="held")
+        rows = db.list_quarantine(conn, status="held")
     finally:
         conn.close()
+    annotated = []
+    for r in rows:
+        d = dict(r)
+        d["integrity"] = verify_status(r["sha256"], cfg)
+        annotated.append(d)
+    return annotated
 
 
 def release(sha256, cfg, dest=None, reason="", force=False) -> dict:
@@ -112,9 +126,9 @@ def release(sha256, cfg, dest=None, reason="", force=False) -> dict:
         if sha256_file(target, cfg.hash_chunk_size) != sha256:
             target.unlink(missing_ok=True)
             raise IntegrityError("restored copy failed integrity")
-        db.quarantine_audit(conn, rec["id"], "release", utc_now(),
-                            f"dest={target} reason={reason}")
-        db.set_quarantine_status(conn, rec["id"], "released")
+        db.set_quarantine_status_audited(
+            conn, rec["id"], "released", "release",
+            f"dest={target} reason={reason}", utc_now())
         conn.commit()
         stored.unlink(missing_ok=True)
         return {"sha256": sha256, "released_to": str(target)}
@@ -143,5 +157,27 @@ def review(sha256, cfg) -> dict:
                 "findings": [dict(f) for f in findings],
                 "quarantine": dict(qrec) if qrec else None,
                 "audit": [dict(a) for a in audit]}
+    finally:
+        conn.close()
+
+
+def discard(sha256, cfg, reason="", force=False) -> dict:
+    if not reason:
+        raise ValueError("discard requires a reason (audit trail)")
+    conn = db.connect(cfg.db_path)
+    db.init_db(conn)
+    try:
+        rec = db.get_quarantine_by_hash(conn, sha256)
+        if rec is None or rec["status"] != "held":
+            raise KeyError(f"no held quarantine item for {sha256[:16]}")
+        integrity = verify_status(sha256, cfg)
+        if integrity == "ok" and not force:
+            raise ValueError("item is intact; use --force to discard intact evidence")
+        db.set_quarantine_status_audited(
+            conn, rec["id"], "discarded", "discard",
+            f"integrity={integrity} reason={reason}", utc_now())
+        conn.commit()
+        Path(rec["stored_path"]).unlink(missing_ok=True)
+        return {"sha256": sha256, "discarded": True, "integrity": integrity}
     finally:
         conn.close()

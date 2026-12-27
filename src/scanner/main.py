@@ -129,6 +129,11 @@ def build_parser() -> argparse.ArgumentParser:
     qv = sub.add_parser("quarantine-verify", help="Verify integrity of a quarantined file")
     qv.add_argument("sha256")
 
+    qd = sub.add_parser("quarantine-discard", help="Discard a quarantined item (audited; for corrupt/unrecoverable entries)")
+    qd.add_argument("sha256")
+    qd.add_argument("--reason", default="")
+    qd.add_argument("--force", action="store_true")
+
     rl = sub.add_parser("release", help="Release a quarantined file (verify-then-restore, audited)")
     rl.add_argument("sha256")
     rl.add_argument("--dest", type=Path, default=None)
@@ -284,15 +289,33 @@ def main(argv=None) -> int:
         if not rows:
             print("Quarantine is empty.")
         for r in rows:
-            print("%s...  %s  %s" % (r["sha256"][:16], r["quarantined_at"],
-                                      terminal.safe(r["original_filename"])))
+            print("%s...  %s  %-7s  %s" % (r["sha256"][:16], r["quarantined_at"],
+                                            r["integrity"], terminal.safe(r["original_filename"])))
         return 0
 
     if args.cmd == "quarantine-verify":
         sha = args.sha256.lower()
-        ok = qmod.verify(sha, cfg)
-        print("integrity:", "OK" if ok else "FAILED or missing")
-        return 0 if ok else 1
+        st = qmod.verify_status(sha, cfg)
+        label = {"ok": "OK", "missing": "MISSING (no stored file)",
+                 "corrupt": "CORRUPT (hash mismatch)"}[st]
+        print("integrity:", label)
+        return 0 if st == "ok" else 1
+
+    if args.cmd == "quarantine-discard":
+        sha = args.sha256.lower()
+        if not re.fullmatch(r"[0-9a-f]{64}", sha):
+            print("ERROR: expected a 64-character hex SHA-256", file=sys.stderr)
+            return 2
+        try:
+            rec = qmod.discard(sha, cfg, reason=args.reason, force=args.force)
+        except (qmod.IntegrityError, KeyError, ValueError, sqlite3.Error) as e:
+            print(f"REFUSED: {e}", file=sys.stderr)
+            return 1
+        except OSError as e:
+            print(f"ERROR: {e}", file=sys.stderr)
+            return 1
+        print("Discarded %s... (integrity=%s)" % (sha[:16], rec["integrity"]))
+        return 0
 
     if args.cmd == "release":
         sha = args.sha256.lower()

@@ -242,9 +242,14 @@ def get_quarantine_by_hash(conn, sha256):
         (sha256,)).fetchone()
 
 
-def set_quarantine_status(conn, qid, status):
-    # Low-level status change; callers MUST record a quarantine_audit entry.
+def _set_quarantine_status(conn, qid, status):
+    # Internal: prefer set_quarantine_status_audited so changes are audited.
     conn.execute("UPDATE quarantine SET status = ? WHERE id = ?", (status, qid))
+
+
+def set_quarantine_status_audited(conn, qid, status, action, detail, acted_at):
+    quarantine_audit(conn, qid, action, acted_at, detail)
+    _set_quarantine_status(conn, qid, status)
 
 
 def quarantine_audit_for(conn, qid):

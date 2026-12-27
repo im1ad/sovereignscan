@@ -126,3 +126,47 @@ def test_release_refuses_corrupted_store(cfg, tmp_path):
     assert q.verify(sha, cfg) is False
     with pytest.raises(q.IntegrityError):
         q.release(sha, cfg, dest=tmp_path / "out", reason="x")
+
+
+def test_verify_status_distinguishes(cfg, tmp_path):
+    p = tmp_path / "s.elf"
+    p.write_bytes(b"\x7fELF")
+    sha = sha256_file(p)
+    assert q.verify_status(sha, cfg) == "missing"
+    q.store(p, sha, cfg)
+    assert q.verify_status(sha, cfg) == "ok"
+    (cfg.quarantine_dir / f"{sha}.bin").write_bytes(b"bad")
+    assert q.verify_status(sha, cfg) == "corrupt"
+
+
+def test_discard_corrupt_allowed(cfg, tmp_path):
+    p = tmp_path / "s.elf"
+    p.write_bytes(b"\x7fELF")
+    sha = sha256_file(p)
+    q.store(p, sha, cfg)
+    (cfg.quarantine_dir / f"{sha}.bin").write_bytes(b"bad")
+    rec = q.discard(sha, cfg, reason="corrupted in demo")
+    assert rec["integrity"] == "corrupt"
+    assert not (cfg.quarantine_dir / f"{sha}.bin").exists()
+    assert not any(r["sha256"] == sha for r in q.list_held(cfg))
+
+
+def test_discard_intact_requires_force(cfg, tmp_path):
+    p = tmp_path / "s.elf"
+    p.write_bytes(b"\x7fELF")
+    sha = sha256_file(p)
+    q.store(p, sha, cfg)
+    with pytest.raises(ValueError):
+        q.discard(sha, cfg, reason="no force")
+    q.discard(sha, cfg, reason="forced", force=True)
+    assert not any(r["sha256"] == sha for r in q.list_held(cfg))
+
+
+def test_list_held_flags_corrupt(cfg, tmp_path):
+    p = tmp_path / "s.elf"
+    p.write_bytes(b"\x7fELF")
+    sha = sha256_file(p)
+    q.store(p, sha, cfg)
+    (cfg.quarantine_dir / f"{sha}.bin").write_bytes(b"bad")
+    match = [r for r in q.list_held(cfg) if r["sha256"] == sha]
+    assert match and match[0]["integrity"] == "corrupt"
