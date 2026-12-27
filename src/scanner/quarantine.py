@@ -75,3 +75,50 @@ def list_held(cfg):
         return db.list_quarantine(conn, status="held")
     finally:
         conn.close()
+
+
+def release(sha256, cfg, dest=None, reason="", force=False) -> dict:
+    conn = db.connect(cfg.db_path)
+    db.init_db(conn)
+    try:
+        rec = db.get_quarantine_by_hash(conn, sha256)
+        if rec is None or rec["status"] != "held":
+            raise KeyError(f"no held quarantine item for {sha256[:16]}")
+        stored = Path(rec["stored_path"])
+        if not stored.exists() or sha256_file(stored, cfg.hash_chunk_size) != sha256:
+            raise IntegrityError("stored copy failed integrity; refusing release")
+        target = Path(dest).resolve() if dest else Path(rec["original_path"])
+        if _is_protected(target):
+            raise ProtectedPathError(f"refusing to release into protected path: {target}")
+        if target.exists() and not force:
+            raise FileExistsError(f"destination exists (use --force): {target}")
+        target.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(stored, target)
+        os.chmod(target, 0o644)   # restored non-executable; analyst chmods if needed
+        if sha256_file(target, cfg.hash_chunk_size) != sha256:
+            target.unlink(missing_ok=True)
+            raise IntegrityError("restored copy failed integrity")
+        db.quarantine_audit(conn, rec["id"], "release", utc_now(),
+                            f"dest={target} reason={reason}")
+        db.set_quarantine_status(conn, rec["id"], "released")
+        conn.commit()
+        stored.unlink(missing_ok=True)
+        return {"sha256": sha256, "released_to": str(target)}
+    finally:
+        conn.close()
+
+
+def review(sha256, cfg) -> dict:
+    conn = db.connect(cfg.db_path)
+    db.init_db(conn)
+    try:
+        scan = db.latest_scan_for_hash(conn, sha256)
+        qrec = db.get_quarantine_by_hash(conn, sha256)
+        findings = db.findings_for_scan(conn, scan["id"]) if scan else []
+        audit = db.quarantine_audit_for(conn, qrec["id"]) if qrec else []
+        return {"scan": dict(scan) if scan else None,
+                "findings": [dict(f) for f in findings],
+                "quarantine": dict(qrec) if qrec else None,
+                "audit": [dict(a) for a in audit]}
+    finally:
+        conn.close()

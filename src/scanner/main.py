@@ -128,6 +128,14 @@ def build_parser() -> argparse.ArgumentParser:
     qv = sub.add_parser("quarantine-verify", help="Verify integrity of a quarantined file")
     qv.add_argument("sha256")
 
+    rl = sub.add_parser("release", help="Release a quarantined file (verify-then-restore, audited)")
+    rl.add_argument("sha256")
+    rl.add_argument("--dest", type=Path, default=None)
+    rl.add_argument("--reason", default="")
+    rl.add_argument("--force", action="store_true")
+    qr = sub.add_parser("quarantine-review", help="Consolidated review of a quarantined hash")
+    qr.add_argument("sha256")
+
     h = sub.add_parser("history", help="Recent scans")
     h.add_argument("--limit", type=int, default=20)
 
@@ -284,6 +292,50 @@ def main(argv=None) -> int:
         ok = qmod.verify(sha, cfg)
         print("integrity:", "OK" if ok else "FAILED or missing")
         return 0 if ok else 1
+
+    if args.cmd == "release":
+        sha = args.sha256.lower()
+        if not re.fullmatch(r"[0-9a-f]{64}", sha):
+            print("ERROR: expected a 64-character hex SHA-256", file=sys.stderr)
+            return 2
+        if not args.reason:
+            print("ERROR: release requires --reason (audit trail).", file=sys.stderr)
+            return 2
+        try:
+            rec = qmod.release(sha, cfg, dest=args.dest, reason=args.reason, force=args.force)
+        except (qmod.IntegrityError, qmod.ProtectedPathError, KeyError, FileExistsError) as e:
+            print(f"REFUSED: {e}", file=sys.stderr)
+            return 1
+        except OSError as e:
+            print(f"ERROR: {e}", file=sys.stderr)
+            return 1
+        print("Released %s... -> %s" % (sha[:16], rec["released_to"]))
+        return 0
+
+    if args.cmd == "quarantine-review":
+        sha = args.sha256.lower()
+        if not re.fullmatch(r"[0-9a-f]{64}", sha):
+            print("ERROR: expected a 64-character hex SHA-256", file=sys.stderr)
+            return 2
+        rv = qmod.review(sha, cfg)
+        scan = rv["scan"]
+        if scan is None:
+            print("No scan record for that hash.")
+            return 1
+        print("File      :", terminal.safe(scan["filename"]))
+        print("Type      :", terminal.safe(scan["file_type"] or "?"))
+        print("Verdict   : %s (score %s)" % (scan["verdict"].upper(), scan["risk_score"]))
+        qrec = rv["quarantine"]
+        print("Quarantine:", qrec["status"] if qrec else "not quarantined")
+        print("Findings  : %d" % len(rv["findings"]))
+        for f in rv["findings"]:
+            print("  [%-6s] %s (%s) - %s"
+                  % (f["severity"].upper(), f["rule_id"], f["detector"],
+                     terminal.safe(f["description"])))
+        print("Audit     :")
+        for a in rv["audit"]:
+            print("  %s  %s  %s" % (a["acted_at"], a["action"], terminal.safe(a["detail"] or "")))
+        return 0
 
     conn = db.connect(cfg.db_path)
     db.init_db(conn)

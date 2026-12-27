@@ -238,3 +238,18 @@ def get_quarantine_by_hash(conn, sha256):
     return conn.execute(
         "SELECT * FROM quarantine WHERE sha256 = ? ORDER BY id DESC LIMIT 1",
         (sha256,)).fetchone()
+
+
+def set_quarantine_status(conn, qid, status):
+    conn.execute("UPDATE quarantine SET status = ? WHERE id = ?", (status, qid))
+
+
+def quarantine_audit_for(conn, qid):
+    return conn.execute(
+        "SELECT * FROM quarantine_audit WHERE quarantine_id = ? ORDER BY id",
+        (qid,)).fetchall()
+
+
+def findings_for_scan(conn, scan_id):
+    return conn.execute(
+        "SELECT * FROM findings WHERE scan_id = ? ORDER BY id", (scan_id,)).fetchall()
