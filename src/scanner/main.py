@@ -20,7 +20,7 @@ from .collector.metadata import collect_metadata, utc_now
 from .config import ScannerConfig
 from .detection.verdict import POLICY_VERSION, assess
 from .intelligence import database as db
-from .intelligence import assessment
+from .intelligence import assessment as assessment_mod
 from .reporting import terminal
 from .reporting import export
 from .reporting.json_report import build_report, write_report
@@ -374,7 +374,7 @@ def main(argv=None) -> int:
             if not re.fullmatch(r"[0-9a-f]{64}", sha):
                 print("ERROR: expected a 64-character hex SHA-256", file=sys.stderr)
                 return 2
-            a = assessment.assessment_for_hash(conn, sha)
+            a = assessment_mod.assessment_for_hash(conn, sha)
             if a is None:
                 print("No scan recorded for that hash.")
                 return 1
