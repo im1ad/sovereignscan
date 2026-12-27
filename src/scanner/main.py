@@ -20,7 +20,9 @@ from .collector.metadata import collect_metadata, utc_now
 from .config import ScannerConfig
 from .detection.verdict import POLICY_VERSION, assess
 from .intelligence import database as db
+from .intelligence import assessment
 from .reporting import terminal
+from .reporting import export
 from .reporting.json_report import build_report, write_report
 from .static_analysis import archive, elf, pe, strings
 from .static_analysis.filename import analyze_filename, check_type_mismatch
@@ -145,8 +147,9 @@ def build_parser() -> argparse.ArgumentParser:
     h = sub.add_parser("history", help="Recent scans")
     h.add_argument("--limit", type=int, default=20)
 
-    r = sub.add_parser("report", help="Latest report for a SHA-256")
+    r = sub.add_parser("report", help="Evidence report for a SHA-256 (json|markdown)")
     r.add_argument("sha256")
+    r.add_argument("--format", choices=["json", "markdown"], default="json")
 
     v = sub.add_parser("verdict", help="Record a versioned analyst verdict")
     v.add_argument("sha256")
@@ -371,15 +374,14 @@ def main(argv=None) -> int:
             if not re.fullmatch(r"[0-9a-f]{64}", sha):
                 print("ERROR: expected a 64-character hex SHA-256", file=sys.stderr)
                 return 2
-            row = db.latest_scan_for_hash(conn, sha)
-            if row is None:
+            a = assessment.assessment_for_hash(conn, sha)
+            if a is None:
                 print("No scan recorded for that hash.")
                 return 1
-            rp = Path(row["report_path"] or "")
-            if rp.is_file():
-                print(rp.read_text(encoding="utf-8"))
+            if args.format == "markdown":
+                print(export.to_markdown(a))
             else:
-                print(json.dumps(dict(row), indent=2, ensure_ascii=False))
+                print(export.to_json(a))
         elif args.cmd == "verdict":
             sha = args.sha256.lower()
             if not re.fullmatch(r"[0-9a-f]{64}", sha):

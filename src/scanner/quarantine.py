@@ -14,6 +14,7 @@ from pathlib import Path
 from .collector.hashing import sha256_file
 from .collector.metadata import utc_now
 from .intelligence import database as db
+from .intelligence import assessment
 
 PROTECTED_PREFIXES = ("/usr", "/bin", "/sbin", "/lib", "/etc", "/boot",
                       "/dev", "/proc", "/sys", "/run")
@@ -140,23 +141,11 @@ def review(sha256, cfg) -> dict:
     conn = db.connect(cfg.db_path)
     db.init_db(conn)
     try:
-        scans = db.scans_for_hash(conn, sha256)
-        # Effective assessment = strongest completed analysis, not merely the
-        # latest scan: a static-only re-scan must not hide behavioral evidence.
-        scan = max(scans, key=lambda r: (r["risk_score"] or 0, r["id"])) if scans else None
-        qrec = db.get_quarantine_by_hash(conn, sha256)
-        seen, findings = set(), []
-        for s in scans:
-            for f in db.findings_for_scan(conn, s["id"]):
-                key = (f["detector"], f["rule_id"])
-                if key not in seen:
-                    seen.add(key)
-                    findings.append(f)
-        audit = db.quarantine_audit_for(conn, qrec["id"]) if qrec else []
-        return {"scan": dict(scan) if scan else None,
-                "findings": [dict(f) for f in findings],
-                "quarantine": dict(qrec) if qrec else None,
-                "audit": [dict(a) for a in audit]}
+        a = assessment.assessment_for_hash(conn, sha256)
+        if a is None:
+            return {"scan": None, "findings": [], "quarantine": None, "audit": []}
+        return {"scan": a["effective_scan"], "findings": a["findings"],
+                "quarantine": a["quarantine"], "audit": a["quarantine_audit"]}
     finally:
         conn.close()
 
