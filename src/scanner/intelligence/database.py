@@ -153,6 +153,8 @@ def recent_scans(conn, limit: int = 20):
 
 
 def latest_scan_for_hash(conn, sha256: str):
+    # Most RECENT scan. quarantine.review() intentionally does NOT use this
+    # (it picks the strongest assessment); this serves `dsc report` (latest report).
     return conn.execute(
         "SELECT * FROM scans WHERE sha256 = ? ORDER BY id DESC LIMIT 1",
         (sha256,)).fetchone()
@@ -241,6 +243,7 @@ def get_quarantine_by_hash(conn, sha256):
 
 
 def set_quarantine_status(conn, qid, status):
+    # Low-level status change; callers MUST record a quarantine_audit entry.
     conn.execute("UPDATE quarantine SET status = ? WHERE id = ?", (status, qid))
 
 

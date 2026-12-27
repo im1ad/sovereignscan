@@ -7,6 +7,7 @@ import json
 import logging
 import os
 import re
+import sqlite3
 import sys
 from pathlib import Path
 
@@ -269,7 +270,7 @@ def main(argv=None) -> int:
         try:
             report, _ = scan_file(args.path, cfg)
             rec = qmod.store(args.path, report["sha256"], cfg, args.reason)
-        except (qmod.ProtectedPathError, qmod.IntegrityError) as e:
+        except (qmod.ProtectedPathError, qmod.IntegrityError, ValueError, sqlite3.Error) as e:
             print(f"REFUSED: {e}", file=sys.stderr)
             return 1
         except OSError as e:
@@ -303,7 +304,7 @@ def main(argv=None) -> int:
             return 2
         try:
             rec = qmod.release(sha, cfg, dest=args.dest, reason=args.reason, force=args.force)
-        except (qmod.IntegrityError, qmod.ProtectedPathError, KeyError, FileExistsError) as e:
+        except (qmod.IntegrityError, qmod.ProtectedPathError, KeyError, FileExistsError, sqlite3.Error) as e:
             print(f"REFUSED: {e}", file=sys.stderr)
             return 1
         except OSError as e:

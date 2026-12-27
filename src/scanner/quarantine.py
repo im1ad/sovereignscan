@@ -33,7 +33,10 @@ def _is_protected(path: Path) -> bool:
 
 
 def store(path, sha256, cfg, reason="") -> dict:
-    path = Path(path).resolve()
+    raw = Path(path)
+    if raw.is_symlink():
+        raise ValueError(f"refusing to quarantine symlink: {raw}")
+    path = raw.resolve()
     if _is_protected(path):
         raise ProtectedPathError(f"refusing to quarantine protected path: {path}")
     qdir = cfg.quarantine_dir
@@ -42,6 +45,14 @@ def store(path, sha256, cfg, reason="") -> dict:
     dest = qdir / f"{sha256}.bin"
     shutil.copy2(path, dest)
     os.chmod(dest, 0o600)
+    # Durability: fsync the copy and its directory before deleting the original.
+    with open(dest, "rb") as f:
+        os.fsync(f.fileno())
+    dfd = os.open(qdir, os.O_RDONLY)
+    try:
+        os.fsync(dfd)
+    finally:
+        os.close(dfd)
     # Verify the copy BEFORE removing the original.
     if sha256_file(dest, cfg.hash_chunk_size) != sha256:
         dest.unlink(missing_ok=True)
@@ -87,7 +98,10 @@ def release(sha256, cfg, dest=None, reason="", force=False) -> dict:
         stored = Path(rec["stored_path"])
         if not stored.exists() or sha256_file(stored, cfg.hash_chunk_size) != sha256:
             raise IntegrityError("stored copy failed integrity; refusing release")
-        target = Path(dest).resolve() if dest else Path(rec["original_path"])
+        raw_target = Path(dest) if dest else Path(rec["original_path"])
+        if raw_target.is_symlink():
+            raise FileExistsError(f"refusing to write through symlink: {raw_target}")
+        target = raw_target.resolve()
         if _is_protected(target):
             raise ProtectedPathError(f"refusing to release into protected path: {target}")
         if target.exists() and not force:
