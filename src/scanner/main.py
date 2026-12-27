@@ -13,6 +13,7 @@ from pathlib import Path
 from . import __version__
 from .behavioral import analyzer, telemetry
 from .behavioral import detonate as det
+from . import quarantine as qmod
 from .collector.hashing import FileTooLargeError, sha256_file
 from .collector.metadata import collect_metadata, utc_now
 from .config import ScannerConfig
@@ -119,6 +120,13 @@ def build_parser() -> argparse.ArgumentParser:
     d = sub.add_parser("detonate",
         help="Run an ELF sample inside the disposable offline VM")
     d.add_argument("path", type=Path)
+
+    qp = sub.add_parser("quarantine", help="Move a file into the restricted quarantine store")
+    qp.add_argument("path", type=Path)
+    qp.add_argument("--reason", default="")
+    sub.add_parser("quarantine-list", help="List held quarantine items")
+    qv = sub.add_parser("quarantine-verify", help="Verify integrity of a quarantined file")
+    qv.add_argument("sha256")
 
     h = sub.add_parser("history", help="Recent scans")
     h.add_argument("--limit", type=int, default=20)
@@ -248,6 +256,34 @@ def main(argv=None) -> int:
         if not events:
             print("No telemetry; see", workdir / "qemu.err")
         return 0
+
+    if args.cmd == "quarantine":
+        try:
+            report, _ = scan_file(args.path, cfg)
+            rec = qmod.store(args.path, report["sha256"], cfg, args.reason)
+        except (qmod.ProtectedPathError, qmod.IntegrityError) as e:
+            print(f"REFUSED: {e}", file=sys.stderr)
+            return 1
+        except OSError as e:
+            print(f"ERROR: {e}", file=sys.stderr)
+            return 1
+        print("Quarantined %s... -> %s" % (report["sha256"][:16], rec["stored_path"]))
+        return 0
+
+    if args.cmd == "quarantine-list":
+        rows = qmod.list_held(cfg)
+        if not rows:
+            print("Quarantine is empty.")
+        for r in rows:
+            print("%s...  %s  %s" % (r["sha256"][:16], r["quarantined_at"],
+                                      terminal.safe(r["original_filename"])))
+        return 0
+
+    if args.cmd == "quarantine-verify":
+        sha = args.sha256.lower()
+        ok = qmod.verify(sha, cfg)
+        print("integrity:", "OK" if ok else "FAILED or missing")
+        return 0 if ok else 1
 
     conn = db.connect(cfg.db_path)
     db.init_db(conn)

@@ -10,7 +10,7 @@ import json
 import sqlite3
 from pathlib import Path
 
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS files (
@@ -72,6 +72,23 @@ CREATE TABLE IF NOT EXISTS rules (
     description TEXT NOT NULL,
     enabled     INTEGER NOT NULL DEFAULT 1,
     updated_at  TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS quarantine (
+    id                INTEGER PRIMARY KEY AUTOINCREMENT,
+    sha256            TEXT NOT NULL REFERENCES files(sha256),
+    original_path     TEXT NOT NULL,
+    original_filename TEXT NOT NULL,
+    stored_path       TEXT NOT NULL,
+    reason            TEXT,
+    quarantined_at    TEXT NOT NULL,
+    status            TEXT NOT NULL DEFAULT 'held'
+);
+CREATE TABLE IF NOT EXISTS quarantine_audit (
+    id            INTEGER PRIMARY KEY AUTOINCREMENT,
+    quarantine_id INTEGER NOT NULL REFERENCES quarantine(id),
+    action        TEXT NOT NULL,
+    acted_at      TEXT NOT NULL,
+    detail        TEXT
 );
 """
 
@@ -190,3 +207,34 @@ def update_scan_assessment(conn, scan_id: int, verdict: str,
     conn.execute(
         "UPDATE scans SET verdict = ?, risk_level = ?, risk_score = ? WHERE id = ?",
         (verdict, risk_level, risk_score, scan_id))
+
+
+def insert_quarantine(conn, *, sha256, original_path, original_filename,
+                      stored_path, reason, quarantined_at, status) -> int:
+    cur = conn.execute(
+        """INSERT INTO quarantine (sha256, original_path, original_filename,
+               stored_path, reason, quarantined_at, status)
+           VALUES (?,?,?,?,?,?,?)""",
+        (sha256, original_path, original_filename, stored_path, reason,
+         quarantined_at, status))
+    return cur.lastrowid
+
+
+def quarantine_audit(conn, quarantine_id, action, acted_at, detail=""):
+    conn.execute(
+        "INSERT INTO quarantine_audit (quarantine_id, action, acted_at, detail) "
+        "VALUES (?,?,?,?)", (quarantine_id, action, acted_at, detail))
+
+
+def list_quarantine(conn, status=None):
+    if status:
+        return conn.execute(
+            "SELECT * FROM quarantine WHERE status = ? ORDER BY id DESC",
+            (status,)).fetchall()
+    return conn.execute("SELECT * FROM quarantine ORDER BY id DESC").fetchall()
+
+
+def get_quarantine_by_hash(conn, sha256):
+    return conn.execute(
+        "SELECT * FROM quarantine WHERE sha256 = ? ORDER BY id DESC LIMIT 1",
+        (sha256,)).fetchone()
