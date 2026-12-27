@@ -18,3 +18,10 @@ Policy: static incomplete -> UNKNOWN (structural). score >= 75 HIGH; >= 20 REVIE
 else LOW ("no significant findings — not proof of safety").
 Analyst 'malicious' -> HIGH policy override, versioned. 'benign' -> context only,
 never an automatic allow; every rescan reassesses under current rules.
+
+## Behavioral rules (M4, observed inside the disposable VM only)
+BEH-001 high: access to credential/privilege-sensitive paths (/etc/shadow, ~/.ssh, ...).
+BEH-002 medium: outbound network connection attempts.
+BEH-003 high: spawning a shell process.
+Behavioral findings are combined with static findings and re-scored; a failed
+detonation forces the verdict to UNKNOWN (incomplete analysis).

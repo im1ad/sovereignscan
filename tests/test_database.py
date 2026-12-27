@@ -34,3 +34,13 @@ def test_findings_roundtrip(conn, scan_factory):
     conn.commit()
     row = conn.execute("SELECT * FROM findings WHERE scan_id = ?", (sid,)).fetchone()
     assert json.loads(row["evidence_json"])["entropy"] == 7.65
+
+
+def test_update_scan_assessment(conn, scan_factory):
+    sid = scan_factory()
+    db.update_scan_assessment(conn, sid, "high", "high", 95)
+    conn.commit()
+    row = conn.execute(
+        "SELECT verdict, risk_level, risk_score FROM scans WHERE id = ?",
+        (sid,)).fetchone()
+    assert row["verdict"] == "high" and row["risk_score"] == 95

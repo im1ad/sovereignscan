@@ -213,19 +213,38 @@ def main(argv=None) -> int:
         print("detonating inside disposable VM (offline)...", flush=True)
         events, status = det.detonate(args.path, golden, workdir)
         bfindings = analyzer.analyze_events(events)
+        combined = report["findings"] + bfindings
         conn = db.connect(cfg.db_path)
         try:
             db.insert_behavior_events(conn, report["scan_id"], events)
             db.insert_findings(conn, report["scan_id"], bfindings)
             db.set_behavioral_status(conn, report["scan_id"], status)
+            analyst = db.latest_analyst_verdict(conn, report["sha256"])
+            effective = report["analysis"]["static"]
+            if status != "completed":
+                effective = "partial"   # failed detonation = incomplete, fail-closed
+            assessment = assess(combined, effective, analyst)
+            db.update_scan_assessment(conn, report["scan_id"],
+                                      assessment["verdict"], assessment["level"],
+                                      assessment["score"])
             conn.commit()
         finally:
             conn.close()
+        report["findings"] = combined
+        report["analysis"]["behavioral"] = status
+        report["risk"] = {"level": assessment["level"],
+                          "score": assessment["score"],
+                          "breakdown": assessment["breakdown"]}
+        report["verdict"] = assessment["verdict"]
+        report["verdict_reason"] = assessment["reason"]
+        write_report(report, cfg.reports_dir)
         print("Detonation %s: %d events, %d behavioral finding(s)."
               % (status, len(events), len(bfindings)))
         for f in bfindings:
             print("  [%-6s] %s - %s"
                   % (f["severity"].upper(), f["rule_id"], f["description"]))
+        print("Verdict   : %s - %s"
+              % (assessment["verdict"].upper(), assessment["reason"]))
         if not events:
             print("No telemetry; see", workdir / "qemu.err")
         return 0

@@ -183,3 +183,10 @@ def insert_behavior_events(conn, scan_id: int, events: list[dict]) -> None:
 def set_behavioral_status(conn, scan_id: int, status: str) -> None:
     conn.execute("UPDATE scans SET behavioral_status = ? WHERE id = ?",
                  (status, scan_id))
+
+
+def update_scan_assessment(conn, scan_id: int, verdict: str,
+                           risk_level: str, risk_score) -> None:
+    conn.execute(
+        "UPDATE scans SET verdict = ?, risk_level = ?, risk_score = ? WHERE id = ?",
+        (verdict, risk_level, risk_score, scan_id))
