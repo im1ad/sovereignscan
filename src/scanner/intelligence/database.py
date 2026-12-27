@@ -253,3 +253,8 @@ def quarantine_audit_for(conn, qid):
 def findings_for_scan(conn, scan_id):
     return conn.execute(
         "SELECT * FROM findings WHERE scan_id = ? ORDER BY id", (scan_id,)).fetchall()
+
+
+def scans_for_hash(conn, sha256):
+    return conn.execute(
+        "SELECT * FROM scans WHERE sha256 = ? ORDER BY id", (sha256,)).fetchall()

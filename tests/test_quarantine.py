@@ -72,3 +72,17 @@ def test_review_returns_evidence(cfg, tmp_path):
     rv = q.review(sha, cfg)
     assert rv["quarantine"]["status"] == "held"
     assert any(a["action"] == "quarantine" for a in rv["audit"])
+
+
+def test_review_prefers_strongest_assessment(cfg, conn, scan_factory):
+    from scanner.intelligence import database as db
+    sha = "d" * 64
+    scan_factory(sha256=sha, verdict="review", risk_score=25)     # static pass
+    s2 = scan_factory(sha256=sha, verdict="high", risk_score=95)  # behavioral pass
+    db.insert_findings(conn, s2, [{
+        "detector": "behavior", "rule_id": "BEH-001", "severity": "high",
+        "description": "shadow access", "evidence": {}}])
+    conn.commit()
+    rv = q.review(sha, cfg)
+    assert rv["scan"]["verdict"] == "high"          # not downgraded by static re-scan
+    assert any(f["rule_id"] == "BEH-001" for f in rv["findings"])

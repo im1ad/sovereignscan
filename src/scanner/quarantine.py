@@ -112,9 +112,18 @@ def review(sha256, cfg) -> dict:
     conn = db.connect(cfg.db_path)
     db.init_db(conn)
     try:
-        scan = db.latest_scan_for_hash(conn, sha256)
+        scans = db.scans_for_hash(conn, sha256)
+        # Effective assessment = strongest completed analysis, not merely the
+        # latest scan: a static-only re-scan must not hide behavioral evidence.
+        scan = max(scans, key=lambda r: (r["risk_score"] or 0, r["id"])) if scans else None
         qrec = db.get_quarantine_by_hash(conn, sha256)
-        findings = db.findings_for_scan(conn, scan["id"]) if scan else []
+        seen, findings = set(), []
+        for s in scans:
+            for f in db.findings_for_scan(conn, s["id"]):
+                key = (f["detector"], f["rule_id"])
+                if key not in seen:
+                    seen.add(key)
+                    findings.append(f)
         audit = db.quarantine_audit_for(conn, qrec["id"]) if qrec else []
         return {"scan": dict(scan) if scan else None,
                 "findings": [dict(f) for f in findings],
