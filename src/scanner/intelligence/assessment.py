@@ -75,3 +75,36 @@ def attention(files):
     out = [f for f in files if f["verdict"] in ATTENTION_VERDICTS]
     out.sort(key=triage_key)
     return out
+
+
+def stale_files(conn, scanner_version, rules_version):
+    """Files whose effective assessment is unassessed or from older code/rules.
+
+    Reassessment is always possible: scans are append-only and versioned, so a
+    new pass never overwrites history — and because the projection picks the
+    strongest analysis, re-scanning can raise a verdict but never lower it.
+    """
+    out = []
+    for row in conn.execute("SELECT sha256 FROM files ORDER BY sha256").fetchall():
+        sha = row["sha256"]
+        a = assessment_for_hash(conn, sha)
+        if a is None:
+            continue
+        eff = a.get("effective_scan") or {}
+        reasons = []
+        if a["verdict"] == "unknown":
+            reasons.append("unassessed")
+        if eff.get("scanner_version") != scanner_version:
+            reasons.append("scanner %s" % eff.get("scanner_version"))
+        if eff.get("rules_version") != rules_version:
+            reasons.append("rules %s" % eff.get("rules_version"))
+        if not reasons:
+            continue
+        q = a.get("quarantine")
+        name = eff.get("filename") or (q.get("original_filename") if q else "?")
+        out.append({"sha256": sha, "filename": name, "verdict": a["verdict"],
+                    "reasons": reasons,
+                    "source_path": eff.get("source_path"),
+                    "stored_path": (q or {}).get("stored_path"),
+                    "held": bool(q and q.get("status") == "held")})
+    return out

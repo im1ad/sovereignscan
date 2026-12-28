@@ -170,6 +170,8 @@ def build_parser() -> argparse.ArgumentParser:
 
     sub.add_parser("stats", help="Local intelligence statistics")
     sub.add_parser("dashboard", help="Terminal overview: stats, recent scans, quarantine")
+    ra = sub.add_parser("reassess", help="Re-analyze files assessed under older rules/versions")
+    ra.add_argument("--dry-run", action="store_true")
     return p
 
 
@@ -446,6 +448,29 @@ def main(argv=None) -> int:
             if args.decision == "benign":
                 print("benign is not a permanent allow — future scans reassess "
                       "under current rules.")
+        elif args.cmd == "reassess":
+            candidates = assessment_mod.stale_files(conn, __version__, RULES_VERSION)
+            if not candidates:
+                print("Nothing stale: all assessments current.")
+                return 0
+            for c in candidates:
+                src = c["stored_path"] if c["held"] and c["stored_path"] else c["source_path"]
+                path = Path(src) if src else None
+                if path is None or not path.is_file():
+                    print("UNAVAILABLE %s...  %s  (source missing: %s)"
+                          % (c["sha256"][:16], terminal.safe(c["filename"]), src))
+                    continue
+                if args.dry_run:
+                    print("WOULD REASSESS %s...  %s  [%s]"
+                          % (c["sha256"][:16], terminal.safe(c["filename"]),
+                             ", ".join(c["reasons"])))
+                    continue
+                report, _ = scan_file(path, cfg)
+                print("REASSESSED %s...  %s  %s -> %s (score %s)"
+                      % (c["sha256"][:16], terminal.safe(c["filename"]),
+                         c["verdict"].upper(), report["verdict"].upper(),
+                         report["risk"]["score"]))
+            return 0
         elif args.cmd == "stats":
             print(json.dumps(db.stats(conn), indent=2))
         elif args.cmd == "dashboard":

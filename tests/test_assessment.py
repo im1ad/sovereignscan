@@ -57,3 +57,18 @@ def test_unknown_file_appears_in_attention(cfg, conn, scan_factory):
     scan_factory(sha256=sha, verdict="unknown", risk_score=None)
     files = assessment.summarize_all(conn)
     assert any(f["sha256"] == sha for f in assessment.attention(files))
+
+
+def test_stale_files_flags_old_versions(cfg, conn, scan_factory):
+    sha = "b" * 64
+    scan_factory(sha256=sha, verdict="low", risk_score=0)   # defaults: old versions
+    assert any(r["sha256"] == sha
+               for r in assessment.stale_files(conn, "9.9.9", "9.9.9"))
+
+
+def test_current_versions_not_stale(cfg, conn, scan_factory):
+    sha = "d" * 64
+    scan_factory(sha256=sha, verdict="low", risk_score=0,
+                 scanner_version="9.9.9", rules_version="9.9.9")
+    assert not any(r["sha256"] == sha
+                   for r in assessment.stale_files(conn, "9.9.9", "9.9.9"))
