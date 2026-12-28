@@ -462,12 +462,12 @@ def main(argv=None) -> int:
             print("files by effective verdict:", ", ".join("%s=%d" % kv for kv in
                   sorted(counts.items())) or "none")
             print()
-            attention = [f for f in files if f["verdict"] in ("high", "review")]
-            attention.sort(key=lambda f: -(f["risk_score"] or 0))
-            print("Files needing attention (effective HIGH/REVIEW): %d" % len(attention))
+            attention = assessment_mod.attention(files)
+            print("Files needing attention (UNKNOWN / HIGH / REVIEW): %d" % len(attention))
             for f in attention[:10]:
+                score = "?" if f["risk_score"] is None else f["risk_score"]
                 print("  %s...  %-7s %3s  %s"
-                      % (f["sha256"][:16], f["verdict"].upper(), f["risk_score"],
+                      % (f["sha256"][:16], f["verdict"].upper(), score,
                          terminal.safe(f["filename"])))
             print()
             print("Recent scan events (one row per analysis pass, NOT the file verdict):")

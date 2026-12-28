@@ -54,3 +54,24 @@ def summarize_all(conn):
         out.append({"sha256": sha, "verdict": a["verdict"],
                     "risk_score": a["risk_score"], "filename": name})
     return out
+
+
+ATTENTION_VERDICTS = ("unknown", "high", "review")
+
+
+def triage_key(f):
+    """Triage ordering policy: UNKNOWN first.
+
+    An unassessed file is unresolved risk — not a low score. If the queue grows
+    and confirmed-bad should lead instead, change this one function.
+    """
+    if f["verdict"] == "unknown":
+        return (0, 0)
+    return (1, -(f["risk_score"] or 0))
+
+
+def attention(files):
+    """Files needing analyst attention. LOW is excluded; UNKNOWN is NOT."""
+    out = [f for f in files if f["verdict"] in ATTENTION_VERDICTS]
+    out.sort(key=triage_key)
+    return out

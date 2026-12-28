@@ -39,3 +39,21 @@ def test_summarize_all_one_row_per_file(cfg, conn, scan_factory):
     rows = [r for r in assessment.summarize_all(conn) if r["sha256"] == sha]
     assert len(rows) == 1                 # per FILE, not per scan
     assert rows[0]["verdict"] == "high"   # effective, not latest
+
+
+def test_attention_unknown_first_and_excludes_low():
+    files = [
+        {"sha256": "1" * 64, "verdict": "low", "risk_score": 0, "filename": "a"},
+        {"sha256": "2" * 64, "verdict": "review", "risk_score": 25, "filename": "b"},
+        {"sha256": "3" * 64, "verdict": "high", "risk_score": 95, "filename": "c"},
+        {"sha256": "4" * 64, "verdict": "unknown", "risk_score": None, "filename": "d"},
+    ]
+    out = assessment.attention(files)
+    assert [f["verdict"] for f in out] == ["unknown", "high", "review"]
+
+
+def test_unknown_file_appears_in_attention(cfg, conn, scan_factory):
+    sha = "c" * 64
+    scan_factory(sha256=sha, verdict="unknown", risk_score=None)
+    files = assessment.summarize_all(conn)
+    assert any(f["sha256"] == sha for f in assessment.attention(files))
