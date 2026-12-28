@@ -27,6 +27,7 @@ from .intelligence import database as db
 from .intelligence import assessment as assessment_mod
 from .reporting import terminal
 from .reporting import export
+from .reporting import html_report
 from .reporting.json_report import build_report, write_report
 from .static_analysis import archive, elf, pe, strings
 from .static_analysis.filename import analyze_filename, check_type_mismatch
@@ -159,7 +160,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     r = sub.add_parser("report", help="Evidence report for a SHA-256 (json|markdown)")
     r.add_argument("sha256")
-    r.add_argument("--format", choices=["json", "markdown"], default="json")
+    r.add_argument("--format", choices=["json", "markdown", "html"], default="json")
 
     v = sub.add_parser("verdict", help="Record a versioned analyst verdict")
     v.add_argument("sha256")
@@ -168,6 +169,7 @@ def build_parser() -> argparse.ArgumentParser:
     v.add_argument("--analyst", default=getpass.getuser())
 
     sub.add_parser("stats", help="Local intelligence statistics")
+    sub.add_parser("dashboard", help="Terminal overview: stats, recent scans, quarantine")
     return p
 
 
@@ -420,6 +422,11 @@ def main(argv=None) -> int:
                 return 1
             if args.format == "markdown":
                 print(export.to_markdown(a))
+            elif args.format == "html":
+                dest = cfg.reports_dir / f"{sha}.html"
+                dest.write_text(html_report.to_html(a), encoding="utf-8")
+                os.chmod(dest, 0o600)
+                print("HTML report:", dest)
             else:
                 print(export.to_json(a))
         elif args.cmd == "verdict":
@@ -441,6 +448,21 @@ def main(argv=None) -> int:
                       "under current rules.")
         elif args.cmd == "stats":
             print(json.dumps(db.stats(conn), indent=2))
+        elif args.cmd == "dashboard":
+            s = db.stats(conn)
+            print("=== SovereignScan dashboard ===")
+            print("scans: %d   unique files: %d" % (s["total_scans"], s["unique_files"]))
+            print("verdicts:", ", ".join("%s=%d" % kv for kv in
+                                         sorted(s["scans_by_verdict"].items())) or "none")
+            print()
+            print("Recent scans:")
+            terminal.print_history(db.recent_scans(conn, 10))
+            print()
+            held = qmod.list_held(cfg)
+            print("Quarantine held: %d" % len(held))
+            for r in held:
+                print("  %s...  %-7s  %s" % (r["sha256"][:16], r["integrity"],
+                                             terminal.safe(r["original_filename"])))
     finally:
         conn.close()
     return 0
