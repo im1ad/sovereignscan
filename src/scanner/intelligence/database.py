@@ -117,17 +117,17 @@ def upsert_file(conn, sha256: str, size_bytes: int, now: str) -> None:
     )
 
 
-def insert_scan(conn, *, sha256, filename, source_path, file_type, mime_type,
-                magic_engine, scanner_version, rules_version, scanned_at,
-                static_status, behavioral_status, risk_level, risk_score,
-                verdict) -> int:
+def insert_scan(conn, *, sha256, filename, source_path, source_url=None,
+                file_type, mime_type, magic_engine, scanner_version,
+                rules_version, scanned_at, static_status, behavioral_status,
+                risk_level, risk_score, verdict) -> int:
     cur = conn.execute(
-        """INSERT INTO scans (sha256, filename, source_path, file_type, mime_type,
-               magic_engine, scanner_version, rules_version, scanned_at,
+        """INSERT INTO scans (sha256, filename, source_path, source_url, file_type,
+               mime_type, magic_engine, scanner_version, rules_version, scanned_at,
                static_status, behavioral_status, risk_level, risk_score, verdict)
-           VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
-        (sha256, filename, source_path, file_type, mime_type, magic_engine,
-         scanner_version, rules_version, scanned_at, static_status,
+           VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+        (sha256, filename, source_path, source_url, file_type, mime_type,
+         magic_engine, scanner_version, rules_version, scanned_at, static_status,
          behavioral_status, risk_level, risk_score, verdict),
     )
     return cur.lastrowid

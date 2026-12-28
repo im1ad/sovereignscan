@@ -8,6 +8,9 @@ import logging
 import os
 import re
 import sqlite3
+import shutil
+import urllib.error
+import urllib.parse
 import sys
 from pathlib import Path
 
@@ -16,6 +19,7 @@ from .behavioral import analyzer, telemetry
 from .behavioral import detonate as det
 from . import quarantine as qmod
 from .collector.hashing import FileTooLargeError, sha256_file
+from .collector import download
 from .collector.metadata import collect_metadata, utc_now
 from .config import ScannerConfig
 from .detection.verdict import POLICY_VERSION, assess
@@ -32,7 +36,7 @@ RULES_VERSION = "0.3.1"  # FILE/PE/ELF/ARC/STR/BEH rule sets
 log = logging.getLogger("scanner")
 
 
-def scan_file(path: Path, cfg: ScannerConfig) -> tuple[dict, Path]:
+def scan_file(path: Path, cfg: ScannerConfig, source_url=None) -> tuple[dict, Path]:
     path = path.expanduser()
     if not path.is_file():
         raise FileNotFoundError(f"Not a regular file: {path}")
@@ -72,7 +76,7 @@ def scan_file(path: Path, cfg: ScannerConfig) -> tuple[dict, Path]:
 
         db.upsert_file(conn, sha, meta.size_bytes, now)
         scan_id = db.insert_scan(
-            conn, sha256=sha, filename=meta.filename, source_path=meta.source_path,
+            conn, sha256=sha, filename=meta.filename, source_path=meta.source_path, source_url=source_url,
             file_type=magic.description, mime_type=magic.mime_type,
             magic_engine=magic.engine, scanner_version=__version__,
             rules_version=RULES_VERSION, scanned_at=now,
@@ -135,6 +139,11 @@ def build_parser() -> argparse.ArgumentParser:
     qd.add_argument("sha256")
     qd.add_argument("--reason", default="")
     qd.add_argument("--force", action="store_true")
+
+    fe = sub.add_parser("fetch", help="Stream-download a URL with hard size cap, scan, allow/quarantine")
+    fe.add_argument("url")
+    fe.add_argument("--dest", default=None)
+    fe.add_argument("--max-bytes", type=int, default=None)
 
     rl = sub.add_parser("release", help="Release a quarantined file (verify-then-restore, audited)")
     rl.add_argument("sha256")
@@ -318,6 +327,34 @@ def main(argv=None) -> int:
             print(f"ERROR: {e}", file=sys.stderr)
             return 1
         print("Discarded %s... (integrity=%s)" % (sha[:16], rec["integrity"]))
+        return 0
+
+    if args.cmd == "fetch":
+        staging = cfg.data_dir / "staging"
+        maxb = args.max_bytes or cfg.max_file_size
+        try:
+            path, sha, size = download.fetch(args.url, staging, maxb, cfg.hash_chunk_size)
+        except FileTooLargeError as e:
+            print(f"REFUSED (fail-closed): {e}", file=sys.stderr)
+            return 1
+        except (OSError, urllib.error.URLError, ValueError) as e:
+            print(f"ERROR: {e}", file=sys.stderr)
+            return 1
+        report, _ = scan_file(path, cfg, source_url=args.url)
+        verdict = report["verdict"]
+        if verdict == "low" and report["analysis"]["static"] == "completed":
+            dest_dir = Path(args.dest) if args.dest else Path.home() / "Downloads"
+            dest_dir.mkdir(parents=True, exist_ok=True)
+            name = Path(urllib.parse.urlparse(args.url).path).name or f"{sha}.bin"
+            dest = dest_dir / name
+            if dest.exists():
+                dest = dest_dir / f"{sha}.bin"
+            shutil.move(str(path), str(dest))
+            print("Allowed (low) %s... -> %s" % (sha[:16], dest))
+        else:
+            rec = qmod.store(path, sha, cfg, reason=f"fetch verdict={verdict}")
+            print("Quarantined %s... (verdict=%s) -> %s"
+                  % (sha[:16], verdict, rec["stored_path"]))
         return 0
 
     if args.cmd == "release":
