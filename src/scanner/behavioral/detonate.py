@@ -95,6 +95,9 @@ def detonate(sample, golden, workdir, timeout: int = 120):
                     obj = json.loads(line)
                 except json.JSONDecodeError:
                     continue
+                if obj.get("type") == "trace_raw":
+                    (workdir / "trace.log").write_text(obj.get("text", ""))
+                    continue
                 if "syscall" in obj:      # skip control messages (e.g. done)
                     events.append(obj)
             if not events:

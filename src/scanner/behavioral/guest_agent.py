@@ -1,9 +1,8 @@
 #!/usr/bin/env python3
 """In-guest detonation agent — runs ONLY inside the disposable VM.
 
-Uses the SAME parser as the host (shipped alongside on the ISO) so the two
-can never drift. Executes the sample under strace, streams JSON events out
-the virtio-serial port, then powers off.
+Uses the SAME parser as the host (shipped alongside on the ISO). Emits parsed
+events, the raw strace text (bounded, for forensics), and a completion marker.
 """
 import json
 import os
@@ -18,6 +17,7 @@ except ImportError:
 
 TEL = "/dev/virtio-ports/telemetry"
 SEED = "/mnt/seed"
+MAX_RAW = 200000
 
 
 def main():
@@ -39,6 +39,7 @@ def main():
     with open(TEL, "w") as out:
         for e in parse_strace(text):
             out.write(json.dumps(e) + "\n")
+        out.write(json.dumps({"type": "trace_raw", "text": text[:MAX_RAW]}) + "\n")
         out.write(json.dumps({"type": "done", "returncode": rc}) + "\n")
         out.flush()
     time.sleep(2)  # let QEMU drain the virtio-serial buffer

@@ -34,3 +34,7 @@ def test_ignores_control_messages():
 def test_network_attempt_without_parsed_ip():
     # fail-closed: an unparsed address must not hide the attempt
     assert "BEH-002" in ids(analyze_events([ev("connect")]))
+
+
+def test_shell_spawn_via_execveat_basename():
+    assert "BEH-003" in ids(analyze_events([ev("execveat", ["/usr/bin/dash"])]))

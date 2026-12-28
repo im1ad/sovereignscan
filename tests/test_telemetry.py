@@ -52,3 +52,12 @@ def test_host_and_guest_parsers_agree():
     from scanner.behavioral.guest_agent import parse_strace as gp
     line = 'openat(AT_FDCWD, "/etc/shadow", O_RDONLY) = -1 EACCES'
     assert parse_strace(line) == gp(line)   # no drift, ever
+
+
+def test_parser_reassembles_unfinished_execve():
+    text = ('1234  execve("/bin/sh", ["sh", "-c", "/bin/true"], 0x7ffd /* 20 vars */ <unfinished ...>\n'
+            '1235  exit_group(0) = ?\n'
+            '1234  <... execve resumed>) = 0\n')
+    ex = [e for e in parse_strace(text) if e["syscall"] == "execve"]
+    assert ex and "/bin/sh" in ex[0]["paths"]
+    assert ex[0]["result"] == "0"

@@ -9,6 +9,7 @@ SENSITIVE_FRAGMENTS = ("/etc/shadow", "/etc/gshadow", "/etc/sudoers",
 SHELLS = {"/bin/sh", "/bin/bash", "/bin/dash",
           "/usr/bin/sh", "/usr/bin/bash", "/usr/bin/dash"}
 NET_SYSCALLS = {"connect", "sendto", "sendmsg"}
+SHELL_BASENAMES = {"sh", "bash", "dash", "zsh", "ksh", "fish"}
 
 
 def analyze_events(events: list[dict]) -> list[dict]:
@@ -28,8 +29,9 @@ def analyze_events(events: list[dict]) -> list[dict]:
             "Outbound network connection attempts",
             count=len(net),
             ips=sorted({ip for e in net for ip in (e.get("ips") or [])})[:20]))
-    shells = sorted({p for e in events if e.get("syscall") == "execve"
-                     for p in e.get("paths", []) if p in SHELLS})
+    spawn = [e for e in events if e.get("syscall") in ("execve", "execveat")]
+    shells = sorted({p for e in spawn for p in (e.get("paths") or [])
+                     if p.rsplit("/", 1)[-1] in SHELL_BASENAMES})
     if shells:
         findings.append(make_finding(
             "behavior", "BEH-003", "high",
