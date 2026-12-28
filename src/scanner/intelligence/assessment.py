@@ -38,3 +38,19 @@ def assessment_for_hash(conn, sha256):
         "quarantine_audit": [dict(a) for a in audit],
         "scan_history": [dict(s) for s in scans],
     }
+
+
+def summarize_all(conn):
+    """One row per FILE (not per scan), using the effective assessment."""
+    out = []
+    for row in conn.execute("SELECT sha256 FROM files ORDER BY sha256").fetchall():
+        sha = row["sha256"]
+        a = assessment_for_hash(conn, sha)
+        if a is None:
+            continue
+        eff = a.get("effective_scan") or {}
+        q = a.get("quarantine")
+        name = eff.get("filename") or (q.get("original_filename") if q else "?")
+        out.append({"sha256": sha, "verdict": a["verdict"],
+                    "risk_score": a["risk_score"], "filename": name})
+    return out

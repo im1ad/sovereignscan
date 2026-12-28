@@ -30,3 +30,12 @@ def test_projection_quarantine_only(cfg, conn, tmp_path):
     assert a["effective_scan"] is None       # no scan, but evidence exists
     assert a["quarantine"]["status"] == "held"
     assert a["verdict"] == "unknown"         # fail-closed, not "clean"
+
+
+def test_summarize_all_one_row_per_file(cfg, conn, scan_factory):
+    sha = "a" * 64
+    scan_factory(sha256=sha, verdict="low", risk_score=0)
+    scan_factory(sha256=sha, verdict="high", risk_score=95)
+    rows = [r for r in assessment.summarize_all(conn) if r["sha256"] == sha]
+    assert len(rows) == 1                 # per FILE, not per scan
+    assert rows[0]["verdict"] == "high"   # effective, not latest

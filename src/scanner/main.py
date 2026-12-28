@@ -450,12 +450,27 @@ def main(argv=None) -> int:
             print(json.dumps(db.stats(conn), indent=2))
         elif args.cmd == "dashboard":
             s = db.stats(conn)
+            files = assessment_mod.summarize_all(conn)
+            counts = {}
+            for f in files:
+                counts[f["verdict"]] = counts.get(f["verdict"], 0) + 1
             print("=== SovereignScan dashboard ===")
-            print("scans: %d   unique files: %d" % (s["total_scans"], s["unique_files"]))
-            print("verdicts:", ", ".join("%s=%d" % kv for kv in
-                                         sorted(s["scans_by_verdict"].items())) or "none")
+            print("scan events: %d   unique files: %d"
+                  % (s["total_scans"], s["unique_files"]))
+            print("scan events by verdict:", ", ".join("%s=%d" % kv for kv in
+                  sorted(s["scans_by_verdict"].items())) or "none")
+            print("files by effective verdict:", ", ".join("%s=%d" % kv for kv in
+                  sorted(counts.items())) or "none")
             print()
-            print("Recent scans:")
+            attention = [f for f in files if f["verdict"] in ("high", "review")]
+            attention.sort(key=lambda f: -(f["risk_score"] or 0))
+            print("Files needing attention (effective HIGH/REVIEW): %d" % len(attention))
+            for f in attention[:10]:
+                print("  %s...  %-7s %3s  %s"
+                      % (f["sha256"][:16], f["verdict"].upper(), f["risk_score"],
+                         terminal.safe(f["filename"])))
+            print()
+            print("Recent scan events (one row per analysis pass, NOT the file verdict):")
             terminal.print_history(db.recent_scans(conn, 10))
             print()
             held = qmod.list_held(cfg)

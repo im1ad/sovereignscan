@@ -1,17 +1,73 @@
 # SovereignScan
 
-Local, self-sovereign file inspection. Own your rules, evidence, and history.
-No cloud. No external feeds. Absence of evidence is never proof of safety.
+Local, self-sovereign file inspection and behavioral analysis. Own your rules,
+your evidence, and your history. No cloud, no external threat feeds.
 
-## Quickstart
+**Absence of evidence is never proof of safety.** A LOW verdict means "no
+significant findings", not "clean". Incomplete analysis is always UNKNOWN.
+
+## Install
+
     python3 -m venv .venv && source .venv/bin/activate
-    pip install -e ".[dev]"
+    pip install -e ".[dev,analysis]"
+    sudo apt install -y libmagic1 strace qemu-system-x86 qemu-utils genisoimage cloud-image-utils
     pytest -q
-    dsc scan ~/Downloads/somefile.pdf
-    dsc history
-    dsc stats
+
+Optional proxy adapter (not installed by default): `pip install -e ".[proxy]"`.
+
+## Behavioral analysis prerequisite
+
+Untrusted samples are executed ONLY inside a disposable, offline VM. Provision
+the golden image once (downloads ~600 MB, boots a guest to install strace):
+
+    python3 -m scanner.behavioral.vm_setup
+
+Provisioning is fail-closed: no golden image is produced unless strace is proven
+to run inside the guest.
+
+## Commands
+
+| Command | Purpose |
+|---|---|
+| `dsc scan PATH` | static analysis: filename, magic, PE, ELF, archive, strings |
+| `dsc observe PATH` | strace a TRUSTED allowlisted binary (calibration only) |
+| `dsc detonate PATH` | run an ELF sample in the disposable offline VM |
+| `dsc fetch URL` | stream-download with hard size cap, scan, allow/quarantine |
+| `dsc quarantine PATH` | move a file into the restricted store (audited) |
+| `dsc quarantine-list` | held items with live integrity status |
+| `dsc quarantine-verify SHA` | OK / MISSING / CORRUPT |
+| `dsc quarantine-review SHA` | effective assessment + findings + audit |
+| `dsc quarantine-discard SHA` | audited disposal of corrupt/unrecoverable items |
+| `dsc release SHA` | verify-then-restore, audited, non-executable |
+| `dsc verdict SHA malicious\|benign\|suspicious` | versioned analyst decision |
+| `dsc report SHA --format json\|markdown\|html` | evidence export |
+| `dsc history` / `dsc stats` / `dsc dashboard` | views |
+
+## Safety model
+
+- Static analysis never executes anything.
+- Untrusted execution happens only in a disposable VM: no network, read-only
+  sample ISO, throwaway overlay, telemetry out via virtio-serial.
+- bubblewrap is NOT used as a malware boundary (it shares the host kernel).
+- Downloads: http/https only, SSRF guard, redirects refused, streaming size cap,
+  per-read timeout AND total wall-clock deadline.
+- Quarantine: content-addressed, integrity-verified before the original is
+  removed, symlinks refused, protected paths refused, every action audited.
+- Rendering: terminal control/bidi chars neutralized; markdown and HTML escaped;
+  HTML ships a restrictive CSP and no JavaScript.
+
+## Known limitations
+
+- Windows PE is parsed, never detonated (needs a Windows guest; deferred).
+- Authenticode certificate *presence* is reported; signatures are NOT verified.
+- DNS rebinding is a documented residual in the download path (redirects are
+  refused; the resolved IP is not pinned).
+- Findings are indicators, not proof. Scoring is severity-weighted with
+  diminishing returns per detector and a corroboration bonus.
+- No traffic interception by default. `dsc fetch` is the download path.
 
 ## Status
-- [x] M1 Foundation: hash, identify, record, report (verdict always UNKNOWN)
-- [ ] M2 Static detectors  - [ ] M3 Decision engine  - [ ] M4 Behavioral
-- [ ] M5 Quarantine        - [ ] M6 Proxy            - [ ] M7 Dashboard
+
+M1 foundation, M2 static, M3 decision engine, M4 behavioral detonation,
+M5 quarantine lifecycle, M6 download integration, M7 reporting — all complete.
+The mitmproxy adapter is optional and not enabled.
