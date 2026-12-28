@@ -466,6 +466,8 @@ def main(argv=None) -> int:
                              ", ".join(c["reasons"])))
                     continue
                 report, _ = scan_file(path, cfg)
+                db.supersede_prior_static_scans(conn, report["sha256"], report["scan_id"])
+                conn.commit()
                 print("REASSESSED %s...  %s  %s -> %s (score %s)"
                       % (c["sha256"][:16], terminal.safe(c["filename"]),
                          c["verdict"].upper(), report["verdict"].upper(),

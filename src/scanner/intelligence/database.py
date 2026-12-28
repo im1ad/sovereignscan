@@ -10,7 +10,7 @@ import json
 import sqlite3
 from pathlib import Path
 
-SCHEMA_VERSION = 2
+SCHEMA_VERSION = 3
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS files (
@@ -36,7 +36,8 @@ CREATE TABLE IF NOT EXISTS scans (
     risk_level        TEXT NOT NULL,
     risk_score        INTEGER,
     verdict           TEXT NOT NULL,
-    report_path       TEXT
+    report_path       TEXT,
+    superseded        INTEGER NOT NULL DEFAULT 0
 );
 CREATE INDEX IF NOT EXISTS idx_scans_sha ON scans(sha256);
 CREATE TABLE IF NOT EXISTS findings (
@@ -104,6 +105,9 @@ def connect(db_path: Path) -> sqlite3.Connection:
 def init_db(conn: sqlite3.Connection) -> None:
     conn.execute("PRAGMA journal_mode = WAL")
     conn.executescript(SCHEMA)
+    cols = {r["name"] for r in conn.execute("PRAGMA table_info(scans)")}
+    if "superseded" not in cols:
+        conn.execute("ALTER TABLE scans ADD COLUMN superseded INTEGER NOT NULL DEFAULT 0")
     conn.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")  # int constant, not input
     conn.commit()
 
@@ -266,3 +270,16 @@ def findings_for_scan(conn, scan_id):
 def scans_for_hash(conn, sha256):
     return conn.execute(
         "SELECT * FROM scans WHERE sha256 = ? ORDER BY id", (sha256,)).fetchall()
+
+
+def supersede_prior_static_scans(conn, sha256, keep_scan_id):
+    """A fresh static pass supersedes older STATIC-ONLY scans for this hash.
+
+    Scans carrying behavioral evidence are never superseded by a static pass —
+    that would reintroduce the incomplete-analysis blind spot. History is kept;
+    superseded rows are excluded from the effective projection, not deleted.
+    """
+    conn.execute(
+        "UPDATE scans SET superseded = 1 "
+        "WHERE sha256 = ? AND id < ? AND behavioral_status != 'completed' "
+        "AND superseded = 0", (sha256, keep_scan_id))

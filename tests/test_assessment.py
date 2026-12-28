@@ -72,3 +72,29 @@ def test_current_versions_not_stale(cfg, conn, scan_factory):
                  scanner_version="9.9.9", rules_version="9.9.9")
     assert not any(r["sha256"] == sha
                    for r in assessment.stale_files(conn, "9.9.9", "9.9.9"))
+
+
+def test_supersession_clears_stale_false_positive(cfg, conn, scan_factory):
+    sha = "e" * 64
+    old = scan_factory(sha256=sha, verdict="review", risk_score=60)
+    db.insert_findings(conn, old, [{"detector": "filename", "rule_id": "FILE-003",
+                                    "severity": "high", "description": "old FP",
+                                    "evidence": {}}])
+    new = scan_factory(sha256=sha, verdict="low", risk_score=0)
+    db.supersede_prior_static_scans(conn, sha, new)
+    conn.commit()
+    a = assessment.assessment_for_hash(conn, sha)
+    assert a["verdict"] == "low"
+    assert not any(f["rule_id"] == "FILE-003" for f in a["findings"])
+    assert len(a["scan_history"]) == 2      # history preserved, not deleted
+
+
+def test_behavioral_scan_never_superseded_by_static(cfg, conn, scan_factory):
+    sha = "f" * 64
+    scan_factory(sha256=sha, verdict="high", risk_score=95,
+                 behavioral_status="completed")
+    new = scan_factory(sha256=sha, verdict="low", risk_score=0)
+    db.supersede_prior_static_scans(conn, sha, new)
+    conn.commit()
+    a = assessment.assessment_for_hash(conn, sha)
+    assert a["verdict"] == "high"           # behavioral evidence survives

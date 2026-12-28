@@ -17,9 +17,10 @@ def assessment_for_hash(conn, sha256):
     file_row = conn.execute("SELECT * FROM files WHERE sha256 = ?", (sha256,)).fetchone()
     if not scans and qrec is None and analyst is None and file_row is None:
         return None
-    effective = max(scans, key=lambda r: (r["risk_score"] or 0, r["id"])) if scans else None
+    active = [s for s in scans if not s["superseded"]] or scans
+    effective = max(active, key=lambda r: (r["risk_score"] or 0, r["id"])) if active else None
     seen, findings = set(), []
-    for s in scans:
+    for s in active:
         for f in db.findings_for_scan(conn, s["id"]):
             key = (f["detector"], f["rule_id"])
             if key not in seen:
