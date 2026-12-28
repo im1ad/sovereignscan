@@ -1,37 +1,23 @@
 #!/usr/bin/env python3
 """In-guest detonation agent — runs ONLY inside the disposable VM.
 
-Reads the sample from the cidata ISO, executes it under strace, streams
-JSON events out the virtio-serial port, then powers off. It never touches
-the host; the only egress is the narrow telemetry byte stream.
+Uses the SAME parser as the host (shipped alongside on the ISO) so the two
+can never drift. Executes the sample under strace, streams JSON events out
+the virtio-serial port, then powers off.
 """
 import json
 import os
-import re
 import shutil
 import subprocess
 import time
 
+try:
+    from strace_parse import parse_strace      # in-guest: sibling file on the ISO
+except ImportError:
+    from .strace_parse import parse_strace     # host-side package import (tests)
+
 TEL = "/dev/virtio-ports/telemetry"
 SEED = "/mnt/seed"
-_LINE = re.compile(
-    r"^(?:(?:\[pid\s+(?P<pb>\d+)\]|(?P<pp>\d+))\s+)?"
-    r"(?P<call>\w+)\((?P<args>.*)\)\s+=\s+(?P<ret>-?\d+|0x[0-9a-f]+|\?)(?P<tail>.*)$")
-_PATH = re.compile(r'"([^"]+)"')
-
-
-def parse(text):
-    events = []
-    for line in text.splitlines():
-        m = _LINE.match(line.strip())
-        if not m:
-            continue
-        a = m.group("args")
-        events.append({"syscall": m.group("call"),
-                       "pid": m.group("pb") or m.group("pp"),
-                       "paths": _PATH.findall(a)[:10],
-                       "result": m.group("ret")})
-    return events
 
 
 def main():
@@ -51,7 +37,7 @@ def main():
     if os.path.exists("/tmp/trace.log"):
         text = open("/tmp/trace.log", errors="replace").read()
     with open(TEL, "w") as out:
-        for e in parse(text):
+        for e in parse_strace(text):
             out.write(json.dumps(e) + "\n")
         out.write(json.dumps({"type": "done", "returncode": rc}) + "\n")
         out.flush()

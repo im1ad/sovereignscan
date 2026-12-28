@@ -20,13 +20,14 @@ def analyze_events(events: list[dict]) -> list[dict]:
             "behavior", "BEH-001", "high",
             "Attempted access to credential/privilege-sensitive paths",
             paths=sensitive[:20]))
-    net = [e for e in events if e.get("syscall") in NET_SYSCALLS and e.get("ips")]
+    # A network syscall IS an attempt, even if address parsing failed.
+    net = [e for e in events if e.get("syscall") in NET_SYSCALLS]
     if net:
         findings.append(make_finding(
             "behavior", "BEH-002", "medium",
             "Outbound network connection attempts",
             count=len(net),
-            ips=sorted({ip for e in net for ip in e["ips"]})[:20]))
+            ips=sorted({ip for e in net for ip in (e.get("ips") or [])})[:20]))
     shells = sorted({p for e in events if e.get("syscall") == "execve"
                      for p in e.get("paths", []) if p in SHELLS})
     if shells:

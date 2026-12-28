@@ -31,11 +31,13 @@ def _build_seed(workdir: Path, sample: Path, instance_id: str) -> Path:
         f"instance-id: {instance_id}\nlocal-hostname: dsc-detonate\n")
     shutil.copy(sample, seed / "sample.bin")
     shutil.copy(Path(__file__).parent / "guest_agent.py", seed / "agent.py")
+    shutil.copy(Path(__file__).parent / "strace_parse.py", seed / "strace_parse.py")
     iso = workdir / "seed.iso"
     subprocess.run(["genisoimage", "-output", str(iso), "-volid", "cidata",
                     "-joliet", "-rock",
                     str(seed / "user-data"), str(seed / "meta-data"),
-                    str(seed / "sample.bin"), str(seed / "agent.py")], check=True)
+                    str(seed / "sample.bin"), str(seed / "agent.py"),
+                    str(seed / "strace_parse.py")], check=True)
     return iso
 
 

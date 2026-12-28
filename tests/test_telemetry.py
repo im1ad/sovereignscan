@@ -39,3 +39,16 @@ def test_parse_bare_pid_prefix():
     events = parse_strace(line)
     assert events[0]["syscall"] == "execve"
     assert events[0]["pid"] == "219080"
+
+
+def test_guest_parser_extracts_ips():
+    from scanner.behavioral.guest_agent import parse_strace as gp
+    line = ('connect(3, {sa_family=AF_INET, sin_port=htons(80), '
+            'sin_addr=inet_addr("93.184.216.34")}, 16) = -1 ENETUNREACH')
+    assert gp(line)[0]["ips"] == ["93.184.216.34"]
+
+
+def test_host_and_guest_parsers_agree():
+    from scanner.behavioral.guest_agent import parse_strace as gp
+    line = 'openat(AT_FDCWD, "/etc/shadow", O_RDONLY) = -1 EACCES'
+    assert parse_strace(line) == gp(line)   # no drift, ever

@@ -29,3 +29,8 @@ def test_ignores_control_messages():
     events = [{"type": "done", "returncode": 0},
               {"syscall": "openat", "paths": ["/etc/ld.so.cache"], "ips": []}]
     assert analyze_events(events) == []
+
+
+def test_network_attempt_without_parsed_ip():
+    # fail-closed: an unparsed address must not hide the attempt
+    assert "BEH-002" in ids(analyze_events([ev("connect")]))
