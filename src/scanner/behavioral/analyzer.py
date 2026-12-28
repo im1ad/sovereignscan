@@ -6,8 +6,6 @@ from ..evidence import make_finding
 
 SENSITIVE_FRAGMENTS = ("/etc/shadow", "/etc/gshadow", "/etc/sudoers",
                        "/.ssh/", "/.aws/credentials")
-SHELLS = {"/bin/sh", "/bin/bash", "/bin/dash",
-          "/usr/bin/sh", "/usr/bin/bash", "/usr/bin/dash"}
 NET_SYSCALLS = {"connect", "sendto", "sendmsg"}
 SHELL_BASENAMES = {"sh", "bash", "dash", "zsh", "ksh", "fish"}
 
