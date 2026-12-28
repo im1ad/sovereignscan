@@ -24,3 +24,14 @@ def test_gate_cap(tmp_path):
         g.feed(b"y" * 11)
     g.abort()
     assert not list((tmp_path / "st").glob("*.part"))
+
+
+def test_intercepts_correctly_typed_executables():
+    assert pc.should_intercept(content_type="application/x-msdownload")
+    assert pc.should_intercept(content_type="application/x-msi")
+
+
+def test_unknown_type_intercepted_by_default():
+    assert pc.should_intercept() is True
+    assert pc.should_intercept(content_type="application/x-unknown-thing") is True
+    assert pc.should_intercept(content_type="text/html") is False

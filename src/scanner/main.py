@@ -144,6 +144,7 @@ def build_parser() -> argparse.ArgumentParser:
     fe.add_argument("url")
     fe.add_argument("--dest", default=None)
     fe.add_argument("--max-bytes", type=int, default=None)
+    fe.add_argument("--allow-private", action="store_true")
 
     rl = sub.add_parser("release", help="Release a quarantined file (verify-then-restore, audited)")
     rl.add_argument("sha256")
@@ -333,7 +334,9 @@ def main(argv=None) -> int:
         staging = cfg.data_dir / "staging"
         maxb = args.max_bytes or cfg.max_file_size
         try:
-            path, sha, size = download.fetch(args.url, staging, maxb, cfg.hash_chunk_size)
+            path, sha, size = download.fetch(args.url, staging, maxb,
+                                       cfg.hash_chunk_size,
+                                       allow_private=args.allow_private)
         except FileTooLargeError as e:
             print(f"REFUSED (fail-closed): {e}", file=sys.stderr)
             return 1

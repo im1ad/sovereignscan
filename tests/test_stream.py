@@ -29,3 +29,27 @@ def test_abort_removes_partial(tmp_path):
     acc.feed(b"partial")
     acc.abort()
     assert not list((tmp_path / "st").glob("*.part"))
+
+
+def test_context_manager_cleans_on_exception(tmp_path):
+    st = tmp_path / "st"
+    with pytest.raises(RuntimeError):
+        with StreamAccumulator(st, 1024) as acc:
+            acc.feed(b"data")
+            raise RuntimeError("boom")
+    assert not list(st.glob("*.part"))
+
+
+def test_context_manager_discards_unfinished(tmp_path):
+    st = tmp_path / "st"
+    with StreamAccumulator(st, 1024) as acc:
+        acc.feed(b"data")
+    assert not list(st.glob("*.part"))
+
+
+def test_finish_twice_raises_clearly(tmp_path):
+    acc = StreamAccumulator(tmp_path / "st", 1024)
+    acc.feed(b"x")
+    acc.finish()
+    with pytest.raises(RuntimeError):
+        acc.finish()

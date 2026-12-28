@@ -12,7 +12,7 @@ dependencies = ["PyYAML>=6.0", "python-magic>=0.4.27"]
 [project.optional-dependencies]
 dev = ["pytest>=8.0"]
 analysis = ["pefile>=2023.2.7"]
-proxy = ["mitmproxy>=10"]
+proxy = ["mitmproxy>=12,<13"]
 
 [project.scripts]
 dsc = "scanner.main:main"
