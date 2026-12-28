@@ -41,6 +41,7 @@ to run inside the guest.
 | `dsc release SHA` | verify-then-restore, audited, non-executable |
 | `dsc verdict SHA malicious\|benign\|suspicious` | versioned analyst decision |
 | `dsc report SHA --format json\|markdown\|html` | evidence export |
+| `dsc reassess [--dry-run]` | re-analyze files assessed under older rules/versions |
 | `dsc history` / `dsc stats` / `dsc dashboard` | views |
 
 ## Safety model

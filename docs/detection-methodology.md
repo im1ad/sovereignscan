@@ -25,3 +25,14 @@ BEH-002 medium: outbound network connection attempts.
 BEH-003 high: spawning a shell process.
 Behavioral findings are combined with static findings and re-scored; a failed
 detonation forces the verdict to UNKNOWN (incomplete analysis).
+
+## Supersession and reassessment
+
+Rules are versioned. When a rule is corrected, `dsc reassess` re-analyzes
+affected files under the current rules and marks older **static-only** scans
+superseded. Scans with behavioral evidence are never superseded by a static
+pass — re-detonation is required to refresh behavioral findings.
+
+The effective assessment is the strongest non-superseded analysis. This can
+raise a verdict (new evidence) or lower it (a corrected rule clearing its own
+false positive), but never because a weaker analysis hid a stronger one.

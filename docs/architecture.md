@@ -34,9 +34,20 @@ is a separate event, preserving verdict history and scanner/rules versions.
 never a permanent trust override.
 
 Because scans are events, "the current state of a file" is a *projection*:
-`assessment_for_hash()` picks the strongest completed analysis and unions
-findings across all scans. review, report, export and dashboard all consume it,
-so no consumer can accidentally report the latest (possibly weaker) pass.
+`assessment_for_hash()` picks the strongest **non-superseded** analysis and
+unions findings across those scans. review, report, export and dashboard all
+consume it, so no consumer can accidentally report the latest (possibly weaker)
+pass.
+
+Supersession separates two concerns that "strongest wins" alone conflated:
+- **completeness** — a static pass never supersedes a scan carrying behavioral
+  evidence, so detonation findings cannot be erased by weaker analysis;
+- **correctness** — `dsc reassess` supersedes older *static-only* scans, so a
+  corrected rule can clear its own false positives instead of preserving them
+  forever.
+
+Superseded rows are excluded from the projection, never deleted: the audit
+trail stays intact.
 
 ## Isolation boundary
 

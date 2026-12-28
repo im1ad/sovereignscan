@@ -1,3 +1,4 @@
+from scanner.intelligence import database as db
 from scanner.main import main, scan_file
 
 
@@ -56,3 +57,48 @@ def test_cli_dashboard(cfg, tmp_path, capsys):
     rc = main(["--config", str(conf), "dashboard"])
     assert rc == 0
     assert "dashboard" in capsys.readouterr().out.lower()
+
+
+def _stale_scan(cfg, tmp_path):
+    p = tmp_path / "s.elf"
+    p.write_bytes(b"\x7fELF" + b"\x00" * 64)
+    report, _ = scan_file(p, cfg)
+    conn = db.connect(cfg.db_path)
+    conn.execute("UPDATE scans SET scanner_version='0.0.1', rules_version='0.0.0' "
+                 "WHERE sha256 = ?", (report["sha256"],))
+    conn.commit()
+    conn.close()
+    return p, report
+
+
+def test_cli_reassess_dry_run(cfg, tmp_path, capsys):
+    conf = _write_conf(tmp_path)
+    _stale_scan(cfg, tmp_path)
+    rc = main(["--config", str(conf), "reassess", "--dry-run"])
+    assert rc == 0
+    assert "WOULD REASSESS" in capsys.readouterr().out
+    conn = db.connect(cfg.db_path)
+    n = conn.execute("SELECT COUNT(*) FROM scans").fetchone()[0]
+    conn.close()
+    assert n == 1                      # dry run created nothing
+
+
+def test_cli_reassess_supersedes(cfg, tmp_path, capsys):
+    conf = _write_conf(tmp_path)
+    _stale_scan(cfg, tmp_path)
+    rc = main(["--config", str(conf), "reassess"])
+    assert rc == 0
+    assert "REASSESSED" in capsys.readouterr().out
+    conn = db.connect(cfg.db_path)
+    n = conn.execute("SELECT COUNT(*) FROM scans WHERE superseded = 1").fetchone()[0]
+    conn.close()
+    assert n == 1                      # stale static scan superseded
+
+
+def test_cli_reassess_unavailable_source(cfg, tmp_path, capsys):
+    conf = _write_conf(tmp_path)
+    p, _ = _stale_scan(cfg, tmp_path)
+    p.unlink()
+    rc = main(["--config", str(conf), "reassess"])
+    assert rc == 0
+    assert "UNAVAILABLE" in capsys.readouterr().out
