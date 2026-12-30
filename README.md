@@ -10,7 +10,7 @@ significant findings", not "clean". Incomplete analysis is always UNKNOWN.
 
     python3 -m venv .venv && source .venv/bin/activate
     pip install -e ".[dev,analysis]"
-    sudo apt install -y libmagic1 strace qemu-system-x86 qemu-utils genisoimage cloud-image-utils
+    sudo apt install -y libmagic1t64 strace qemu-system-x86 qemu-utils genisoimage cloud-image-utils
     pytest -q
 
 Optional proxy adapter (not installed by default): `pip install -e ".[proxy]"`.
@@ -59,6 +59,9 @@ to run inside the guest.
 
 ## Known limitations
 
+- `src/scanner/static_analysis/strings.py` embeds the standard EICAR
+  anti-malware test string (harmless). Some antivirus may flag this
+  repository on clone.
 - Windows PE is parsed, never detonated (needs a Windows guest; deferred).
 - Authenticode certificate *presence* is reported; signatures are NOT verified.
 - DNS rebinding is a documented residual in the download path (redirects are
