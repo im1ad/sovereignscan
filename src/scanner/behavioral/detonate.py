@@ -17,6 +17,10 @@ from pathlib import Path
 
 from . import vm
 
+# A hostile guest can write to the virtio port directly, bypassing our
+# agent's own cap. Bound the host reader (audit #6).
+MAX_TELEMETRY_BYTES = 8 * 1024 * 1024
+
 USER_DATA = """#cloud-config
 runcmd:
   - [ sh, -c, "mkdir -p /mnt/seed && mount /dev/disk/by-label/cidata /mnt/seed && python3 /mnt/seed/agent.py" ]
@@ -87,7 +91,12 @@ def detonate(sample, golden, workdir, timeout: int = 120):
                     if not chunk:      # EOF: guest powered off, QEMU exited
                         break
                     buf += chunk
+                    if len(buf) > MAX_TELEMETRY_BYTES:
+                        status = "telemetry_overflow"
+                        break
             s.close()
+            if status == "telemetry_overflow":
+                buf = b""      # never parse hostile overflow bytes
             for line in buf.decode(errors="replace").splitlines():
                 if not line.strip():
                     continue
@@ -100,7 +109,7 @@ def detonate(sample, golden, workdir, timeout: int = 120):
                     continue
                 if "syscall" in obj:      # skip control messages (e.g. done)
                     events.append(obj)
-            if not events:
+            if not events and status != "telemetry_overflow":
                 status = "no_events"
     finally:
         proc.terminate()
