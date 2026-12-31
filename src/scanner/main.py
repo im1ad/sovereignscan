@@ -372,10 +372,13 @@ def main(argv=None) -> int:
                 report, _ = scan_file(path, cfg)
                 db.supersede_prior_static_scans(conn, report["sha256"], report["scan_id"])
                 conn.commit()
+                eff = assessment_mod.assessment_for_hash(conn, report["sha256"])
+                new_verdict = eff["verdict"].upper() if eff else "?"
+                new_score = eff["risk_score"] if eff else None
+                score_disp = new_score if new_score is not None else "?"
                 print("REASSESSED %s...  %s  %s -> %s (score %s)"
                       % (c["sha256"][:16], terminal.safe(c["filename"]),
-                         c["verdict"].upper(), report["verdict"].upper(),
-                         report["risk"]["score"]))
+                         c["verdict"].upper(), new_verdict, score_disp))
             return 0
         elif args.cmd == "stats":
             print(json.dumps(db.stats(conn), indent=2))
