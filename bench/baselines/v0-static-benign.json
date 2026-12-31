@@ -1,0 +1,53 @@
+{
+  "name": "v0-static-benign",
+  "recorded_at": "2026-12-31T14:56:26.306710+00:00",
+  "split": "test",
+  "scanner_version": "0.2.0",
+  "rules_version": "0.4.0",
+  "policy_version": "0.1.0",
+  "caveats": [
+    "benign-only: TPR unmeasured, no malicious corpus yet",
+    "test split was development-touched: FILE-003 fix derived from its failures; freeze test, tune on train going forward",
+    "corpus is dpkg-derived, shared-library heavy (1578/2705 .so); not representative of /usr/bin-only distributions"
+  ],
+  "metrics": {
+    "n_benign": 2705,
+    "n_malicious": 0,
+    "benign_conclusive": 2705,
+    "benign_inconclusive": 0,
+    "inconclusive_rate": 0.0,
+    "fpr_strict": 0.0,
+    "flag_rate": 0.006284658040665434,
+    "top_fp_rules": [
+      [
+        "STR-002",
+        17
+      ],
+      [
+        "STR-001",
+        1
+      ]
+    ],
+    "by_type": {
+      "application/x-sharedlib": {
+        "n": 1578,
+        "flagged": 5
+      },
+      "application/x-pie-executable": {
+        "n": 740,
+        "flagged": 12
+      },
+      "application/x-executable": {
+        "n": 45,
+        "flagged": 0
+      },
+      "application/x-object": {
+        "n": 342,
+        "flagged": 0
+      }
+    },
+    "latency_mean_s": 0.03438018484288355,
+    "latency_p95_s": 0.0814,
+    "tpr": null
+  }
+}
