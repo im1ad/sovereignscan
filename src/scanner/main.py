@@ -17,6 +17,7 @@ from pathlib import Path
 from . import __version__
 from .behavioral import analyzer, telemetry
 from .behavioral import detonate as det
+from .behavioral import orchestrate as orch
 from . import quarantine as qmod
 from .collector.hashing import FileTooLargeError, sha256_file
 from .collector import download
@@ -161,59 +162,33 @@ def main(argv=None) -> int:
         return 0
 
     if args.cmd == "detonate":
+        print("detonating inside disposable VM (offline)...", flush=True)
         try:
-            report, _ = scan_file(args.path, cfg)
+            report, status = orch.scan_and_detonate(args.path, cfg)
         except FileTooLargeError as e:
             print(f"REFUSED (fail-closed): {e}", file=sys.stderr)
             return 1
         except OSError as e:
             print(f"ERROR: {e}", file=sys.stderr)
             return 1
-        if report["mime_type"] not in elf.ELF_MIMES:
+        if status == "not_elf":
             print("REFUSED: the Linux guest detonates ELF only. "
                   "Windows PE needs a Windows guest (later milestone).")
             return 1
-        golden = cfg.data_dir / "vm" / "golden.qcow2"
-        if not golden.exists():
+        if status == "no_golden_image":
             print("No golden image. Run: python3 -m scanner.behavioral.vm_setup")
             return 1
-        workdir = cfg.data_dir / "vm" / "runs" / report["sha256"][:16]
-        print("detonating inside disposable VM (offline)...", flush=True)
-        events, status = det.detonate(args.path, golden, workdir)
-        bfindings = analyzer.analyze_events(events)
-        combined = report["findings"] + bfindings
-        conn = db.connect(cfg.db_path)
-        try:
-            db.insert_behavior_events(conn, report["scan_id"], events)
-            db.insert_findings(conn, report["scan_id"], bfindings)
-            db.set_behavioral_status(conn, report["scan_id"], status)
-            analyst = db.latest_analyst_verdict(conn, report["sha256"])
-            effective = report["analysis"]["static"]
-            if status != "completed":
-                effective = "partial"   # failed detonation = incomplete, fail-closed
-            assessment = assess(combined, effective, analyst)
-            db.update_scan_assessment(conn, report["scan_id"],
-                                      assessment["verdict"], assessment["level"],
-                                      assessment["score"])
-            conn.commit()
-        finally:
-            conn.close()
-        report["findings"] = combined
-        report["analysis"]["behavioral"] = status
-        report["risk"] = {"level": assessment["level"],
-                          "score": assessment["score"],
-                          "breakdown": assessment["breakdown"]}
-        report["verdict"] = assessment["verdict"]
-        report["verdict_reason"] = assessment["reason"]
-        write_report(report, cfg.reports_dir)
+        bfindings = [f for f in report["findings"] if f["detector"] == "behavior"]
+        n_events = report["analysis"].get("behavior_events", 0)
         print("Detonation %s: %d events, %d behavioral finding(s)."
-              % (status, len(events), len(bfindings)))
+              % (status, n_events, len(bfindings)))
         for f in bfindings:
             print("  [%-6s] %s - %s"
                   % (f["severity"].upper(), f["rule_id"], f["description"]))
         print("Verdict   : %s - %s"
-              % (assessment["verdict"].upper(), assessment["reason"]))
-        if not events:
+              % (report["verdict"].upper(), report["verdict_reason"]))
+        if not n_events:
+            workdir = cfg.data_dir / "vm" / "runs" / report["sha256"][:16]
             print("No telemetry; see", workdir / "qemu.err")
         return 0
 
