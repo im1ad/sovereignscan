@@ -9,3 +9,5 @@ data/
 quarantine/
 samples/*
 !samples/README.md
+bench/results/
+bench/__pycache__/
