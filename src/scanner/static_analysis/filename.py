@@ -3,11 +3,13 @@ Edit them deliberately and bump RULES_VERSION when you do.
 
 FILE-001  double extension with a document/media lure   (medium)
 FILE-002  Unicode bidi controls in the name (RTLO etc.) (high)
-FILE-003  executable content under a non-executable ext (high)
+FILE-003  executable content under a type-claiming non-exec ext (high)
 FILE-004  content contradicts a known extension         (medium)
 
 Design note (false-positive discipline): FILE-001 only fires for known
-lure extensions, and FILE-004 never fires on unidentified content —
+lure extensions, FILE-003 requires a positive non-executable type
+claim (not merely an unknown suffix), and FILE-004 never fires on
+unidentified content —
 absence of identification is not contradiction.
 """
 from __future__ import annotations
@@ -60,6 +62,16 @@ EXPECTED_MIME = {
 # Content we cannot identify must not be treated as a contradiction.
 UNIDENTIFIED_MIMES = {"application/octet-stream", "inode/x-empty"}
 
+# FILE-003 discipline: the extension must POSITIVELY claim a non-executable
+# type. On Linux, dots in program names are naming, not type claims:
+# libgomp.so.1.0.0, fsck.fat, python3.14, vim.basic, binding.node, x.debug.
+# Absence of a known executable extension is not a claim of disguise.
+_CLAIMING_NON_EXECUTABLE = (
+    set(LURE_EXTENSIONS)
+    | {e.lstrip(".") for e, mimes in EXPECTED_MIME.items()
+       if not (mimes & EXECUTABLE_MIMES)}
+)
+
 
 def analyze_filename(filename: str) -> list[dict]:
     findings = []
@@ -94,7 +106,8 @@ def check_type_mismatch(filename: str, magic: MagicResult) -> list[dict]:
         return []
     mime = magic.mime_type
 
-    if mime in EXECUTABLE_MIMES and ext not in EXECUTABLE_EXTENSIONS:
+    if (mime in EXECUTABLE_MIMES
+            and ext.lstrip(".") in _CLAIMING_NON_EXECUTABLE):
         return [make_finding(
             "filename", "FILE-003", "high",
             "Executable content disguised with a non-executable extension",
