@@ -7,6 +7,7 @@ truth; re-runs resume by skipping existing results.
 from __future__ import annotations
 
 import argparse
+import os
 import json
 import time
 from importlib.metadata import PackageNotFoundError, version
@@ -15,6 +16,7 @@ from pathlib import Path
 from scanner.config import ScannerConfig
 from scanner.detection.verdict import POLICY_VERSION
 from scanner.pipeline import RULES_VERSION, scan_file
+from scanner.reporting import terminal
 
 from . import dataset
 
@@ -24,6 +26,21 @@ def _scanner_version():
         return version("sovereignscan")
     except PackageNotFoundError:
         return "dev"
+
+
+
+def _safe_name(name):
+    """Basename FIRST, then sanitize.
+
+    Order matters: replacing separators before taking the basename turns
+    '../../etc/passwd' into one opaque component and defeats the traversal
+    strip. Same class as checking is_symlink() before resolve().
+    """
+    raw = (name or "").replace("\\", "/")
+    base = raw.rsplit("/", 1)[-1]
+    base = terminal.safe(base)
+    base = base.replace("/", "_").replace("\\", "_")
+    return "" if base in ("", ".", "..") else base
 
 
 def _cfg(workspace):
@@ -58,9 +75,16 @@ def run(data_dir, workspace, split="test", label=None, limit=None, force=False):
         if out.exists() and not force:
             skipped += 1
             continue
+        staging = workspace / "staging" / row.sha256
+        staging.mkdir(parents=True, exist_ok=True)
+        name = _safe_name(row.orig_name) or f"{row.sha256}.bin"
+        sp = staging / name
         t0 = time.monotonic()
         try:
-            report, _ = scan_file(row.path(data_dir), cfg)
+            if sp.exists() or sp.is_symlink():
+                sp.unlink()
+            os.link(row.path(data_dir), sp)
+            report, _ = scan_file(sp, cfg)
             rec = {"sha256": row.sha256, "label": row.label, "split": row.split,
                    "source": row.source, "package": row.package,
                    "verdict": report["verdict"],
@@ -83,6 +107,12 @@ def run(data_dir, workspace, split="test", label=None, limit=None, force=False):
                    "scanner_version": sv, "rules_version": RULES_VERSION,
                    "policy_version": POLICY_VERSION,
                    "static_latency_s": round(time.monotonic() - t0, 4)}
+        finally:
+            sp.unlink(missing_ok=True)
+            try:
+                staging.rmdir()
+            except OSError:
+                pass
         out.write_text(json.dumps(rec, indent=2))
         done += 1
         if i % 200 == 0:

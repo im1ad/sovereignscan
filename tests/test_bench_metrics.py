@@ -35,3 +35,18 @@ def test_runner_cfg_expands_tilde(tmp_path, monkeypatch):
     cfg = runner._cfg("~/ws")
     assert str(cfg.db_path).startswith(str(tmp_path))
     assert "~" not in str(cfg.db_path)
+
+
+def test_safe_name_strips_traversal_and_control():
+    from bench.runner import _safe_name
+    assert _safe_name("../../etc/passwd") == "passwd"
+    assert _safe_name("evil\u202eexe.") != ""
+    assert _safe_name("") == ""
+    assert _safe_name("..") == ""
+
+
+def test_safe_name_handles_backslash_traversal():
+    from bench.runner import _safe_name
+    assert _safe_name("..\\..\\windows\\system32\\x.exe") == "x.exe"
+    assert _safe_name("/") == ""
+    assert _safe_name("libfoo.so.1") == "libfoo.so.1"

@@ -15,7 +15,7 @@ from scanner.collector.hashing import sha256_file
 
 LABELS = {"benign", "malicious"}
 SPLITS = {"train", "test", "challenge"}
-FIELDS = ["sha256", "label", "split", "source", "package", "size", "collection_date"]
+FIELDS = ["sha256", "label", "split", "source", "package", "size", "collection_date", "orig_name"]
 
 
 @dataclass(frozen=True)
@@ -27,6 +27,7 @@ class Row:
     package: str = ""
     size: int = 0
     collection_date: str = ""
+    orig_name: str = ""
 
     def path(self, data_dir) -> Path:
         return Path(data_dir) / self.label / f"{self.sha256}.bin"
@@ -54,7 +55,7 @@ def load(csv_path) -> list[Row]:
                 raise ValueError(f"line {i}: duplicate sha256 {sha[:16]}")
             row = Row(sha, r["label"], r["split"], r.get("source") or "",
                       r.get("package") or "", int(r.get("size") or 0),
-                      r.get("collection_date") or "")
+                      r.get("collection_date") or "", r.get("orig_name") or "")
             seen[sha] = row
             rows.append(row)
     return rows
