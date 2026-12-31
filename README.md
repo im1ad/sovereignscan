@@ -75,3 +75,36 @@ to run inside the guest.
 M1 foundation, M2 static, M3 decision engine, M4 behavioral detonation,
 M5 quarantine lifecycle, M6 download integration, M7 reporting — all complete.
 The mitmproxy adapter is optional and not enabled.
+
+## Benchmark
+
+Evaluation harness in `bench/`. Measures detection quality on labelled corpora by
+calling the production `scan_file()` and `scan_and_detonate()` paths.
+
+### Static baseline (v0)
+
+Benign-only on 2705 real Debian/Ubuntu goodware files:
+
+- flag_rate: 0.63% (17 of 2705)
+- fpr_strict: 0.0%
+- inconclusive: 0%
+- TPR: unmeasured (no malicious corpus yet)
+
+Baseline recorded in `bench/baselines/v0-static-benign.json` with scanner/rules/policy versions and caveats.
+
+### Running the benchmark
+
+    python3 -m bench.build_goodware --dest ~/sovereign-bench-data
+    python3 -m bench.runner --split test
+    python3 -m bench.metrics --split test
+    dsc reassess
+
+Corpus is content-addressed as `<sha256>.bin`, stored in a 0700 directory outside
+the repo, never executed. The benchmark imports the scanner; the scanner never
+imports the benchmark.
+
+### Caveats
+
+- Test split was development-touched during FILE-003 tuning; freeze it going forward.
+- Corpus is dpkg-derived and shared-library heavy; not representative of /usr/bin-only.
+- TPR unmeasured. A malicious corpus is a follow-on milestone.
